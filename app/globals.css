@@ -164,3 +164,11 @@ code { background: var(--code); border-radius: 6px; padding: 1px 5px; font: 13px
 /* Clerk sign-in / sign-up */
 .auth-page { display: flex; justify-content: center; }
 nav .cl-userButtonTrigger { margin-left: 4px; }
+
+/* footer + legal pages */
+.footer-links { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 10px; font-size: 13px; }
+.footer-links a { color: var(--muted); }
+.legal { max-width: 720px; }
+.legal h2 { margin-top: 32px; }
+.legal ul { padding-left: 20px; }
+.legal li { margin-bottom: 8px; }
