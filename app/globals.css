@@ -395,8 +395,8 @@ code { background: var(--code); border-radius: 6px; padding: 1px 5px; font: 13px
 /* activity + notices */
 .usage-line { margin: -4px 0 16px; }
 .activity-list .undone strong { text-decoration: line-through; opacity: .6; }
-.pro-link { white-space: nowrap; color: var(--muted); font-size: 13px; }
-.pro-link:hover { color: var(--accent); }
+.btn-undo-pro { gap: 6px; white-space: nowrap; }
+.pro-badge { display: inline-flex; align-items: center; font: 800 10px/1 var(--font-head); letter-spacing: 0.06em; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-radius: 999px; padding: 3px 6px; }
 .notice.dismissible { display: flex; align-items: flex-start; gap: 10px; justify-content: space-between; margin-bottom: 16px; }
 .notice-close { border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; padding: 0 2px; }
 

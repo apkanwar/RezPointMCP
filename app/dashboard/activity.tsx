@@ -129,8 +129,16 @@ export default function ActivityPanel({ pro }: { pro: boolean }) {
                     {busy === it.id ? "Undoing…" : "Undo"}
                   </button>
                 ) : (
-                  <button type="button" className="link-button muted small pro-link" onClick={openProModal}>
-                    Undo · Pro
+                  <button
+                    type="button"
+                    className="btn btn-small btn-undo-pro"
+                    onClick={openProModal}
+                    title="Undo is part of RezPoint Pro"
+                  >
+                    Undo
+                    <span className="pro-badge" aria-label="Pro feature">
+                      ★ PRO
+                    </span>
                   </button>
                 ))}
             </li>
