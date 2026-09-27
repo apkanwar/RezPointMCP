@@ -27,9 +27,6 @@ export default function Home() {
           <Link href="/sign-in" className="btn btn-primary btn-lg">
             Get Started <span className="arrow" aria-hidden>→</span>
           </Link>
-          <Link href="/dashboard" className="btn btn-lg">
-            Setup Guide
-          </Link>
         </div>
       </div>
 
