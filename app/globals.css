@@ -160,3 +160,7 @@ code { background: var(--code); border-radius: 6px; padding: 1px 5px; font: 13px
 .plan-card h2 { margin: 0; }
 .plan-card.plan-pro { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
 .ok-notice { background: var(--ok-bg); }
+
+/* Clerk sign-in / sign-up */
+.auth-page { display: flex; justify-content: center; }
+nav .cl-userButtonTrigger { margin-left: 4px; }

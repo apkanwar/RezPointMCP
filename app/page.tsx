@@ -11,7 +11,7 @@ export default function Home() {
           questions I want to ask in a note.&rdquo; Claude does the rest, from any device.
         </p>
         <div className="actions">
-          <Link href="/signup?next=/dashboard" className="btn btn-primary">
+          <Link href="/sign-up" className="btn btn-primary">
             Get started, it&rsquo;s free
           </Link>
           <Link href="/setup" className="btn">

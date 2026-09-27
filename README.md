@@ -84,7 +84,7 @@ from public.users u where u.id = a.user_id and lower(u.email) = lower('person@ex
 
 Open the site and follow **/setup**. In short:
 
-1. **Create an account** (email and password) at `/signup`.
+1. **Create an account** at `/sign-up`. Sign-in uses Clerk, and the email must be verified before Claude can connect.
 2. **Connect your Apple account** on the dashboard:
    - **iCloud Calendar (no Mac):** create an app-specific password at account.apple.com (*Sign-In and Security → App-Specific Passwords*), then enter it with your Apple ID. It's checked against iCloud and stored encrypted.
    - **Mac helper (optional, adds Reminders and Notes):** click **Get install command**, paste it into Terminal, and click **OK** when macOS asks whether *osascript* may control Calendar, Reminders and Notes.
@@ -102,7 +102,7 @@ For MCP clients without OAuth, the dashboard's *Advanced* section creates a priv
 | `/.well-known/oauth-protected-resource[/api/mcp]` | RFC 9728 protected resource metadata |
 | `/.well-known/oauth-authorization-server` | RFC 8414 authorization server metadata (also served at `openid-configuration`) |
 | `/oauth/register` | RFC 7591 dynamic client registration (public or confidential clients) |
-| `/oauth/authorize` | Sign in or sign up, then a consent screen. Authorization code with **PKCE S256 required** |
+| `/oauth/authorize` | Clerk sign-in (verified email required), then a consent screen. Authorization code with **PKCE S256 required** |
 | `/oauth/token` | `authorization_code` and `refresh_token` grants. Refresh tokens rotate on every use |
 | `/oauth/revoke` | RFC 7009 token revocation |
 
@@ -115,17 +115,18 @@ URL-based client IDs (Client ID Metadata Documents) are also supported. Access t
    insert into private.settings (key, value)
    values ('server_secret_hash', encode(extensions.digest('<SERVER_SECRET>', 'sha256'), 'hex'));
    ```
-2. **Vercel:** import this repo and set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SERVER_SECRET` and `ENCRYPTION_KEY` (see `.env.example`). Set `PUBLIC_URL` too if the app sits behind a proxy that rewrites the host.
+2. **Vercel:** import this repo and set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SERVER_SECRET`, `ENCRYPTION_KEY`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` (see `.env.example`). The Clerk keys can come from the Vercel Marketplace integration. Set `PUBLIC_URL` too if the app sits behind a proxy that rewrites the host.
 
 ### Security model
 
 - Every table has RLS enabled and no policies, so the publishable key alone can't read anything. All access goes through `SECURITY DEFINER` RPCs.
 - **Agent and MCP RPCs** require the caller's bearer token: the agent token (`amag_`), an OAuth access token (`amoa_`) or a private connector token (`amcp_`).
 - **Auth and OAuth RPCs** also require `SERVER_SECRET`, which only the Vercel app holds, so they can't be called directly with the public key.
-- All tokens are 256-bit random values and only their SHA-256 hashes are stored. Passwords are hashed with bcrypt.
+- **Sign-in is handled by Clerk:** email verification, password reset and optional social or two-factor sign-in. After verifying the Clerk session, the server identifies the account to the database as `clerk:<userId>`. That form is only accepted by RPCs that also require `SERVER_SECRET`. Accounts are created on first sign-in, and only for a verified primary email.
+- All tokens are 256-bit random values and only their SHA-256 hashes are stored.
 - **iCloud credentials:** app-specific passwords are encrypted with AES-256-GCM by the Vercel app before storage, with `ENCRYPTION_KEY` held only in Vercel. An app-specific password can't sign in to the Apple ID or change the account, and the user can revoke it at account.apple.com. Connection attempts are limited to 10 per hour per IP.
-- **Rate limits:** sign-ups (5 per hour per IP), logins (30 per 15 minutes per IP, plus a 15-minute lockout after 10 failed attempts on one account) and client registrations.
-- **Browser protections:** session cookies are `HttpOnly` and `SameSite=Lax`, state-changing requests check `Origin`, and pages send `frame-ancestors 'none'`.
+- **Rate limits:** client registrations and iCloud connection attempts. Clerk rate-limits sign-in itself.
+- **Browser protections:** state-changing requests check `Origin`, and pages send `frame-ancestors 'none'`.
 - The consent screen shows the redirect host, because an app's display name is self-declared and could be spoofed.
 - Destructive tools are annotated with `destructiveHint` so clients ask for confirmation.
 

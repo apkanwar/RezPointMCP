@@ -1,8 +1,5 @@
-import { cookies } from "next/headers";
+import { auth, currentUser } from "@clerk/nextjs/server";
 import { isAuthError, srpc } from "./db";
-
-export const SESSION_COOKIE = "amcp_session";
-const MAX_AGE = 30 * 24 * 3600;
 
 export type Connection = { id: string; client: string; connected_at: string; last_used_at: string | null };
 
@@ -25,35 +22,57 @@ export type Overview = {
 
 export type QueueItem = { id: string; summary: string; queued_at: string; edited_at: string | null; expires_at: string | null };
 
+/**
+ * The account identifier passed to server-secret gated RPCs: 'clerk:<userId>'
+ * for a signed-in Clerk user. Only this server can call those RPCs.
+ */
 export async function sessionToken() {
-  return (await cookies()).get(SESSION_COOKIE)?.value;
+  const { userId } = await auth();
+  return userId ? `clerk:${userId}` : undefined;
 }
 
-export async function setSessionCookie(token: string) {
-  (await cookies()).set(SESSION_COOKIE, token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    maxAge: MAX_AGE,
-  });
-}
-
-export async function clearSessionCookie() {
-  (await cookies()).delete(SESSION_COOKIE);
-}
-
-/** The signed-in user's overview, or null when there is no valid session. */
-export async function currentOverview(): Promise<Overview | null> {
-  const token = await sessionToken();
-  if (!token) return null;
+async function overviewFor(session: string) {
   try {
-    const rows = await srpc<Overview[]>("account_overview", { p_session: token });
+    const rows = await srpc<Overview[]>("account_overview", { p_session: session });
     return rows[0] ?? null;
   } catch (err) {
     if (isAuthError(err)) return null;
     throw err;
   }
+}
+
+export type AccountState =
+  | { status: "signed_out" }
+  | { status: "unverified"; email: string | null }
+  | { status: "ok"; overview: Overview };
+
+/**
+ * The signed-in user's account. Creates it on first visit, and with `sync`
+ * refreshes the email from Clerk. Requires a verified email address.
+ */
+export async function currentAccount(opts: { sync?: boolean } = {}): Promise<AccountState> {
+  const session = await sessionToken();
+  if (!session) return { status: "signed_out" };
+
+  if (!opts.sync) {
+    const existing = await overviewFor(session);
+    if (existing) return { status: "ok", overview: existing };
+  }
+
+  const user = await currentUser();
+  if (!user) return { status: "signed_out" };
+  const primary = user.primaryEmailAddress;
+  if (!primary || primary.verification?.status !== "verified") {
+    return { status: "unverified", email: primary?.emailAddress ?? null };
+  }
+  await srpc("account_for_clerk", { p_clerk_user_id: user.id, p_email: primary.emailAddress });
+  const overview = await overviewFor(session);
+  return overview ? { status: "ok", overview } : { status: "signed_out" };
+}
+
+export async function currentOverview() {
+  const state = await currentAccount();
+  return state.status === "ok" ? state.overview : null;
 }
 
 export const AGENT_ONLINE_MS = 2 * 60_000;
@@ -66,4 +85,8 @@ export function agentOnline(o: Pick<Overview, "agent_last_seen">) {
 export function safeNext(next: string | null | undefined, fallback = "/dashboard") {
   if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return fallback;
   return next;
+}
+
+export function signInUrl(returnTo: string) {
+  return `/sign-in?redirect_url=${encodeURIComponent(safeNext(returnTo))}`;
 }

@@ -27,7 +27,7 @@ function until(iso: string) {
 async function call(url: string, method: string) {
   const res = await fetch(url, { method });
   const body = await res.json().catch(() => ({}));
-  if (res.status === 401) window.location.assign("/login?next=/dashboard");
+  if (res.status === 401) window.location.assign("/sign-in?redirect_url=%2Fdashboard");
   if (!res.ok) throw new Error(body.error ?? "Something went wrong");
   return body;
 }

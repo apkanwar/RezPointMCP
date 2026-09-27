@@ -38,12 +38,15 @@ export default async function SetupPage() {
           <div className="step-num">1</div>
           <div className="step-body">
             <h2>Create your free account</h2>
-            <p>Sign up with your email and a password. This is the account you&rsquo;ll use to approve Claude later.</p>
-            <Link href="/signup?next=/dashboard" className="btn btn-primary">
+            <p>
+              Sign up with your email (we&rsquo;ll send a code to verify it). This is the account
+              you&rsquo;ll use to approve Claude later.
+            </p>
+            <Link href="/sign-up" className="btn btn-primary">
               Create account
             </Link>
             <p className="hint">
-              Already have one? <Link href="/login?next=/dashboard">Sign in</Link>.
+              Already have one? <Link href="/sign-in">Sign in</Link>.
             </p>
           </div>
         </li>

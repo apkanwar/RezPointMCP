@@ -1,8 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import AuthForm from "@/components/auth-form";
 import { redirectWith, validateAuthorize } from "@/lib/oauth";
-import { agentOnline, currentOverview } from "@/lib/session";
+import { agentOnline, currentAccount, signInUrl } from "@/lib/session";
 
 export const metadata = { title: "Allow access" };
 export const dynamic = "force-dynamic";
@@ -33,7 +32,7 @@ export default async function AuthorizePage({ searchParams }: Props) {
   }
 
   const here = `/oauth/authorize?${params.toString()}`;
-  const overview = await currentOverview();
+  const state = await currentAccount();
   const clientName = result.request.client.client_name || "An app";
   // The name is self-declared by the app; the redirect host is what really receives access.
   let returnTo: string;
@@ -43,16 +42,21 @@ export default async function AuthorizePage({ searchParams }: Props) {
     returnTo = result.request.redirect_uri;
   }
 
-  if (!overview) {
+  if (state.status === "signed_out") redirect(signInUrl(here));
+  if (state.status === "unverified") {
     return (
       <main className="page narrow">
-        <p className="center muted">
-          <strong>{clientName}</strong> wants to connect to your Apple apps. Sign in or create an account to continue.
-        </p>
-        <AuthForm mode="login" next={here} />
+        <div className="card">
+          <h2>Verify your email first</h2>
+          <p>
+            Before {clientName} can connect, please verify {state.email ? <strong>{state.email}</strong> : "your email"}.
+            Use the account menu at the top right, then come back and try connecting again.
+          </p>
+        </div>
       </main>
     );
   }
+  const overview = state.overview;
 
   return (
     <main className="page narrow">
