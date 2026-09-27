@@ -1,6 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  async redirects() {
+    // The setup guide now lives on the dashboard.
+    return [{ source: "/setup", destination: "/dashboard", permanent: false }];
+  },
   async headers() {
     return [
       {

@@ -1,9 +1,10 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import CopyField from "@/components/copy-field";
-import { prettyWhen } from "@/lib/actions";
+import { apiFetch, clerkSignedOut } from "@/lib/api-fetch";
+import Faq from "./faq";
 import type { Overview, QueueItem } from "@/lib/session";
 
 type Status = Overview & { agent_online: boolean; queue: QueueItem[] };
@@ -25,24 +26,35 @@ function until(iso: string) {
 }
 
 async function call(url: string, method: string) {
-  const res = await fetch(url, { method });
+  const res = await apiFetch(url, { method });
   const body = await res.json().catch(() => ({}));
-  if (res.status === 401) window.location.assign("/sign-in?redirect_url=%2Fdashboard");
+  // Only leave the page when Clerk agrees the session is gone.
+  if (res.status === 401 && clerkSignedOut()) window.location.assign("/sign-in?redirect_url=%2Fdashboard");
   if (!res.ok) throw new Error(body.error ?? "Something went wrong");
   return body;
 }
 
-type Billing = { upgradeUrl: string | null; portalUrl: string | null; priceLabel: string; justUpgraded: boolean };
+export type Tab = "setup" | "queue" | "apps" | "faq";
+
+const TAB_LABELS: Record<Tab, string> = { setup: "Setup", queue: "Queue", apps: "Connected Apps", faq: "FAQ" };
+
+type AppleIdHint = { email: string | null; viaApple: boolean };
 
 export default function Dashboard({
   initial,
+  initialTab,
   connectorUrl,
-  billing,
+  appleId,
+  justUpgraded,
 }: {
   initial: Status;
+  initialTab: Tab;
   connectorUrl: string;
-  billing: Billing;
+  appleId: AppleIdHint;
+  justUpgraded: boolean;
 }) {
+  const router = useRouter();
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [status, setStatus] = useState<Status>(initial);
   const [installCommand, setInstallCommand] = useState<string | null>(null);
   const [personalUrl, setPersonalUrl] = useState<string | null>(null);
@@ -67,6 +79,25 @@ export default function Dashboard({
     };
   }, []);
 
+  // When a payment lands, refresh server components so the header shows Pro.
+  const plan = status.plan;
+  const firstPlan = useRef(plan);
+  useEffect(() => {
+    if (plan !== firstPlan.current) {
+      firstPlan.current = plan;
+      router.refresh();
+    }
+  }, [plan, router]);
+
+  function selectTab(next: Tab) {
+    setTab(next);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("upgraded");
+    if (next === "setup") url.searchParams.delete("tab");
+    else url.searchParams.set("tab", next);
+    window.history.replaceState(null, "", url);
+  }
+
   async function run(key: string, fn: () => Promise<void>) {
     setBusy(key);
     setError(null);
@@ -86,320 +117,361 @@ export default function Dashboard({
   const info = status.agent_info;
   // A Mac has actually checked in with the current or a previous token.
   const macInstalled = status.agent_configured && !!status.agent_last_seen;
+  const pro = status.plan === "pro";
+
+  const counts: Partial<Record<Tab, number>> = { queue: status.queue.length, apps: status.connections.length };
 
   return (
-    <>
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
+    <div className="dash">
+      <nav className="dash-nav" role="tablist" aria-label="Dashboard">
+        {(Object.keys(TAB_LABELS) as Tab[]).map((t) => (
+          <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => selectTab(t)}>
+            {TAB_LABELS[t]}
+            {!!counts[t] && <span className="count">{counts[t]}</span>}
+          </button>
+        ))}
+      </nav>
 
-      <ol className="steps">
-        <li className="step done">
-          <div className="step-num">✓</div>
-          <div className="step-body">
-            <h2>Account created</h2>
-            <p className="muted">You&rsquo;re signed in as {status.email}.</p>
-          </div>
-        </li>
+      <main className="dash-main">
+        {justUpgraded && (
+          <p className={pro ? "notice ok-notice" : "notice"} style={{ marginBottom: 20 }}>
+            {pro
+              ? "You’re on Pro. Thanks for upgrading!"
+              : "Thanks! We’re confirming your payment with Stripe. Pro switches on automatically in a few seconds."}
+          </p>
+        )}
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
 
-        <li className={appleDone ? "step done" : "step"}>
-          <div className="step-num">{appleDone ? "✓" : "2"}</div>
-          <div className="step-body">
-            <div className="step-title">
-              <h2>Connect your Apple account</h2>
-              {appleDone && <span className="pill pill-ok">Connected</span>}
-            </div>
-            <p className="muted">
-              Choose one or both. Once connected, Claude can use it from your Mac, PC, iPhone, iPad or the web.
-            </p>
+        {tab === "setup" && (
+          <>
+            <h1>Setup RezPoint&rsquo;s Custom MCP</h1>
+            <p className="lede">Three steps, done once. Then it works in Claude on every device.</p>
 
-            <div className="option">
-              <div className="option-head">
-                <h3>iCloud Calendar</h3>
-                <span className="pill pill-accent">Recommended · no Mac needed</span>
-                {icloudDone && <span className="pill pill-ok">Connected</span>}
-              </div>
-              {icloudDone ? (
-                <div className="row-between">
+            <ol className="steps">
+              <li className={appleDone ? "step done" : "step"}>
+                <div className="step-num">{appleDone ? "✓" : "1"}</div>
+                <div className="step-body">
+                  <div className="step-title">
+                    <h2>Connect your Apple account</h2>
+                    {appleDone && <span className="pill pill-ok">Connected</span>}
+                  </div>
                   <p className="muted">
-                    Connected as <strong>{status.icloud_apple_id}</strong>. Claude can read and change your calendars
-                    from anywhere.
+                    Choose one or both. Once connected, Claude can use it from your Mac, PC, iPhone, iPad or the web.
                   </p>
-                  <button
-                    type="button"
-                    className="btn btn-small btn-danger"
-                    disabled={busy === "icloud-off"}
-                    onClick={() =>
-                      run("icloud-off", async () => {
-                        if (!confirm("Disconnect iCloud Calendar?")) return;
-                        await call("/api/account/icloud", "DELETE");
-                        setStatus((s) => ({ ...s, icloud_apple_id: null, icloud_connected_at: null }));
-                      })
-                    }
-                  >
-                    Disconnect
-                  </button>
-                </div>
-              ) : (
-                <ICloudForm
-                  onConnected={(appleId, timeZone) =>
-                    setStatus((s) => ({
-                      ...s,
-                      icloud_apple_id: appleId,
-                      icloud_connected_at: new Date().toISOString(),
-                      time_zone: timeZone,
-                    }))
-                  }
-                />
-              )}
-            </div>
 
-            <div className="option">
-              <div className="option-head">
-                <h3>Mac helper</h3>
-                <span className="pill">Optional · adds Reminders &amp; Notes</span>
-                {macDone ? (
-                  <span className="pill pill-ok">Mac connected</span>
-                ) : macInstalled ? (
-                  <span className="pill pill-warn">Offline · last seen {ago(status.agent_last_seen)}</span>
-                ) : null}
-              </div>
-              <p className="muted">
-                Apple doesn&rsquo;t offer an online way in to Reminders or Notes, so a small helper on a Mac signed in to
-                your iCloud does it. It also handles Calendar if you skip iCloud above.
-              </p>
-              {macDone && info && (
-                <p className="muted small">
-                  {info.computer ?? "Your Mac"}
-                  {info.macos ? ` · macOS ${info.macos}` : ""} · checked in {ago(status.agent_last_seen)}
-                </p>
-              )}
-              {!installCommand ? (
-                <button
-                  type="button"
-                  className="btn btn-small"
-                  disabled={busy === "agent"}
-                  onClick={() =>
-                    run("agent", async () => {
-                      if (
-                        macInstalled &&
-                        !confirm("This creates a new install command and disconnects the Mac using the current one. Continue?")
-                      ) {
-                        return;
-                      }
-                      const body = await call("/api/account/agent-token", "POST");
-                      setInstallCommand(body.install_command);
-                    })
-                  }
-                >
-                  {busy === "agent" ? "Creating…" : macInstalled ? "Reinstall or move to another Mac" : "Get install command"}
-                </button>
-              ) : (
-                <>
+                  <div className="option">
+                    <div className="option-head">
+                      <h3>iCloud Calendar</h3>
+                      <span className="pill pill-accent">Recommended · no Mac needed</span>
+                      {icloudDone && <span className="pill pill-ok">Connected</span>}
+                    </div>
+                    {icloudDone ? (
+                      <div className="row-between">
+                        <p className="muted">
+                          Connected as <strong>{status.icloud_apple_id}</strong>. Claude can read and change your
+                          calendars from anywhere.
+                        </p>
+                        <button
+                          type="button"
+                          className="btn btn-small btn-danger"
+                          disabled={busy === "icloud-off"}
+                          onClick={() =>
+                            run("icloud-off", async () => {
+                              if (!confirm("Disconnect iCloud Calendar?")) return;
+                              await call("/api/account/icloud", "DELETE");
+                              setStatus((s) => ({ ...s, icloud_apple_id: null, icloud_connected_at: null }));
+                            })
+                          }
+                        >
+                          Disconnect
+                        </button>
+                      </div>
+                    ) : (
+                      <ICloudForm
+                        hint={appleId}
+                        onConnected={(id, timeZone) =>
+                          setStatus((s) => ({
+                            ...s,
+                            icloud_apple_id: id,
+                            icloud_connected_at: new Date().toISOString(),
+                            time_zone: timeZone,
+                          }))
+                        }
+                      />
+                    )}
+                  </div>
+
+                  <div className="option">
+                    <div className="option-head">
+                      <h3>Mac helper</h3>
+                      <span className="pill">Optional · adds Reminders &amp; Notes</span>
+                      {macDone ? (
+                        <span className="pill pill-ok">Mac connected</span>
+                      ) : macInstalled ? (
+                        <span className="pill pill-warn">Offline · last seen {ago(status.agent_last_seen)}</span>
+                      ) : null}
+                    </div>
+                    <p className="muted">
+                      Apple doesn&rsquo;t offer an online way in to Reminders or Notes, so a small helper on a Mac
+                      signed in to your iCloud does it. It also handles Calendar if you skip iCloud above.
+                    </p>
+                    {macDone && info && (
+                      <p className="muted small">
+                        {info.computer ?? "Your Mac"}
+                        {info.macos ? ` · macOS ${info.macos}` : ""} · checked in {ago(status.agent_last_seen)}
+                      </p>
+                    )}
+                    {!installCommand ? (
+                      <button
+                        type="button"
+                        className="btn btn-small"
+                        disabled={busy === "agent"}
+                        onClick={() =>
+                          run("agent", async () => {
+                            if (
+                              macInstalled &&
+                              !confirm("This creates a new install command and disconnects the Mac using the current one. Continue?")
+                            ) {
+                              return;
+                            }
+                            const body = await call("/api/account/agent-token", "POST");
+                            setInstallCommand(body.install_command);
+                          })
+                        }
+                      >
+                        {busy === "agent" ? "Creating…" : macInstalled ? "Reinstall or move to another Mac" : "Get install command"}
+                      </button>
+                    ) : (
+                      <>
+                        <ol className="substeps">
+                          <li>
+                            Copy this command. It contains a private key, so don&rsquo;t share it.
+                            <CopyField value={installCommand} multiline />
+                          </li>
+                          <li>
+                            On your Mac, open <strong>Terminal</strong> (<kbd>⌘</kbd> + <kbd>Space</kbd>, type{" "}
+                            <em>Terminal</em>, press <kbd>Return</kbd>), paste the command and press <kbd>Return</kbd>.
+                          </li>
+                          <li>
+                            Click <strong>OK</strong> when your Mac asks if &ldquo;osascript&rdquo; may control
+                            Calendar, Reminders and Notes.
+                          </li>
+                        </ol>
+                        <p className="hint">
+                          {macDone ? "Your Mac is connected." : "Waiting for your Mac… this page updates automatically."}
+                        </p>
+                      </>
+                    )}
+                  </div>
+
+                  <TimeZoneRow
+                    value={status.time_zone}
+                    macZone={typeof info?.timeZone === "string" ? info.timeZone : null}
+                    onSaved={(tz) => setStatus((s) => ({ ...s, time_zone: tz }))}
+                  />
+                </div>
+              </li>
+
+              <li className={claudeDone ? "step done" : "step"}>
+                <div className="step-num">{claudeDone ? "✓" : "2"}</div>
+                <div className="step-body">
+                  <div className="step-title">
+                    <h2>Add the connector in Claude</h2>
+                    {claudeDone ? (
+                      <span className="pill pill-ok">Claude connected</span>
+                    ) : (
+                      <span className="pill">Not connected yet</span>
+                    )}
+                  </div>
                   <ol className="substeps">
                     <li>
-                      Copy this command. It contains a private key, so don&rsquo;t share it.
-                      <CopyField value={installCommand} multiline />
+                      In Claude (claude.ai or the desktop app), open <strong>Settings → Connectors</strong> and click{" "}
+                      <strong>Add custom connector</strong>.
                     </li>
                     <li>
-                      On your Mac, open <strong>Terminal</strong> (<kbd>⌘</kbd> + <kbd>Space</kbd>, type{" "}
-                      <em>Terminal</em>, press <kbd>Return</kbd>), paste the command and press <kbd>Return</kbd>.
+                      Name it <strong>RezPointMCP</strong> and paste this URL:
+                      <CopyField value={connectorUrl} />
                     </li>
                     <li>
-                      Click <strong>OK</strong> when your Mac asks if &ldquo;osascript&rdquo; may control Calendar,
-                      Reminders and Notes.
+                      Click <strong>Add</strong>, then <strong>Connect</strong>, and approve with this account.
                     </li>
                   </ol>
+                  <p className="hint">You only add it once. It then shows up in Claude on your iPhone and iPad too.</p>
+                </div>
+              </li>
+
+              <li className={appleDone && claudeDone ? "step done" : "step"}>
+                <div className="step-num">3</div>
+                <div className="step-body">
+                  <h2>Try it</h2>
+                  <p>In a new Claude chat with the RezPointMCP connector switched on, ask:</p>
+                  <ul className="examples">
+                    <li>&ldquo;What&rsquo;s on my calendar this week?&rdquo;</li>
+                    <li>&ldquo;Move my dentist appointment to Thursday at 4pm.&rdquo;</li>
+                    {macInstalled && <li>&ldquo;Remind me to call the bank tomorrow at 10am.&rdquo;</li>}
+                    {macInstalled && <li>&ldquo;Add a note called Groceries with milk, eggs and coffee.&rdquo;</li>}
+                  </ul>
                   <p className="hint">
-                    {macDone ? "Your Mac is connected." : "Waiting for your Mac… this page updates automatically."}
+                    Stuck?{" "}
+                    <button type="button" className="link-button" onClick={() => selectTab("faq")}>
+                      See the FAQ
+                    </button>
+                    .
                   </p>
-                </>
-              )}
-            </div>
-
-            <TimeZoneRow
-              value={status.time_zone}
-              macZone={typeof info?.timeZone === "string" ? info.timeZone : null}
-              onSaved={(tz) => setStatus((s) => ({ ...s, time_zone: tz }))}
-            />
-          </div>
-        </li>
-
-        <li className={claudeDone ? "step done" : "step"}>
-          <div className="step-num">{claudeDone ? "✓" : "3"}</div>
-          <div className="step-body">
-            <div className="step-title">
-              <h2>Add the connector in Claude</h2>
-              {claudeDone ? <span className="pill pill-ok">Claude connected</span> : <span className="pill">Not connected yet</span>}
-            </div>
-            <ol className="substeps">
-              <li>
-                In Claude, open <strong>Settings → Connectors</strong> and click <strong>Add custom connector</strong>.
-              </li>
-              <li>
-                Name it <strong>RezPointMCP</strong> and paste this URL:
-                <CopyField value={connectorUrl} />
-              </li>
-              <li>
-                Click <strong>Add</strong>, then <strong>Connect</strong>, and approve with this account.
+                </div>
               </li>
             </ol>
-          </div>
-        </li>
-
-        <li className={appleDone && claudeDone ? "step done" : "step"}>
-          <div className="step-num">4</div>
-          <div className="step-body">
-            <h2>Try it</h2>
-            <p>
-              In a new Claude chat on any device (claude.ai, the desktop app, or the iPhone/iPad app) with the Apple
-              connector switched on, ask:
-            </p>
-            <ul className="examples">
-              <li>&ldquo;What&rsquo;s on my calendar this week?&rdquo;</li>
-              <li>&ldquo;Move my dentist appointment to Thursday at 4pm.&rdquo;</li>
-              {macInstalled && <li>&ldquo;Remind me to call the bank tomorrow at 10am.&rdquo;</li>}
-              {macInstalled && <li>&ldquo;Add a note called Groceries with milk, eggs and coffee.&rdquo;</li>}
-            </ul>
-            <p className="hint">
-              Stuck? See the <Link href="/setup#troubleshooting">troubleshooting tips</Link>.
-            </p>
-          </div>
-        </li>
-      </ol>
-
-      <PlanCard status={status} billing={billing} />
-
-      <section>
-        <div className="step-title">
-          <h2>Waiting for your Mac</h2>
-          <span className={status.plan === "pro" ? "pill pill-accent" : "pill"}>
-            {status.plan === "pro" ? "Pro · waits until your Mac is back" : "Free · waits up to 24 hours"}
-          </span>
-        </div>
-        {status.queue.length === 0 ? (
-          <p className="muted">
-            Nothing waiting. When your Mac is off, new Reminders and Notes changes appear here until it&rsquo;s back.
-          </p>
-        ) : (
-          <>
-            <p className="muted">
-              These changes run as soon as your Mac is online. To change one, just ask Claude, for example
-              &ldquo;make that 6am reminder 7am&rdquo;, and it edits the waiting change instead of adding another.
-            </p>
-            <ul className="list">
-              {status.queue.map((q) => (
-                <li key={q.id} className="list-row">
-                  <div>
-                    <strong>{q.summary}</strong>
-                    <div className="muted small">
-                      Queued {ago(q.queued_at)}
-                      {q.edited_at ? ` · edited ${ago(q.edited_at)}` : ""}
-                      {q.expires_at ? ` · expires ${until(q.expires_at)}` : " · never expires"}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-small btn-danger"
-                    disabled={busy === q.id}
-                    onClick={() =>
-                      run(q.id, async () => {
-                        await call(`/api/account/queue/${q.id}`, "DELETE");
-                        setStatus((s) => ({ ...s, queue: s.queue.filter((x) => x.id !== q.id) }));
-                      })
-                    }
-                  >
-                    Cancel
-                  </button>
-                </li>
-              ))}
-            </ul>
           </>
         )}
 
-      </section>
+        {tab === "queue" && (
+          <>
+            <div className="panel-head">
+              <h1>Waiting for your Mac</h1>
+              <span className={pro ? "pill pill-accent" : "pill"}>
+                {pro ? "Pro · waits until your Mac is back" : "Free · waits up to 24 hours"}
+              </span>
+            </div>
+            {status.queue.length === 0 ? (
+              <p className="muted">
+                Nothing waiting. When your Mac is off, new Reminders and Notes changes appear here until it&rsquo;s back.
+              </p>
+            ) : (
+              <>
+                <p className="muted">
+                  These changes run as soon as your Mac is online. To change one, just ask Claude, for example
+                  &ldquo;make that 6am reminder 7am&rdquo;, and it edits the waiting change instead of adding another.
+                </p>
+                <ul className="list">
+                  {status.queue.map((q) => (
+                    <li key={q.id} className="list-row">
+                      <div>
+                        <strong>{q.summary}</strong>
+                        <div className="muted small">
+                          Queued {ago(q.queued_at)}
+                          {q.edited_at ? ` · edited ${ago(q.edited_at)}` : ""}
+                          {q.expires_at ? ` · expires ${until(q.expires_at)}` : " · never expires"}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-small btn-danger"
+                        disabled={busy === q.id}
+                        onClick={() =>
+                          run(q.id, async () => {
+                            await call(`/api/account/queue/${q.id}`, "DELETE");
+                            setStatus((s) => ({ ...s, queue: s.queue.filter((x) => x.id !== q.id) }));
+                          })
+                        }
+                      >
+                        Cancel
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {!pro && (
+              <p className="hint">Want changes to wait longer than 24 hours? Use Upgrade to Pro at the top of the page.</p>
+            )}
+          </>
+        )}
 
-      <section>
-        <h2>Connected apps</h2>
-        {status.connections.length === 0 ? (
-          <p className="muted">No apps connected yet.</p>
-        ) : (
-          <ul className="list">
-            {status.connections.map((c) => (
-              <li key={c.id} className="list-row">
-                <div>
-                  <strong>{c.client}</strong>
-                  <div className="muted small">
-                    Connected {ago(c.connected_at)} · last used {ago(c.last_used_at)}
-                  </div>
-                </div>
+        {tab === "apps" && (
+          <>
+            <h1>Connected Apps</h1>
+            <p className="lede">Apps you&rsquo;ve allowed to use your Apple calendars, reminders and notes.</p>
+            {status.connections.length === 0 ? (
+              <p className="muted">No apps connected yet. Add the connector in Claude from the Setup tab.</p>
+            ) : (
+              <ul className="list">
+                {status.connections.map((c) => (
+                  <li key={c.id} className="list-row">
+                    <div>
+                      <strong>{c.client}</strong>
+                      <div className="muted small">
+                        Connected {ago(c.connected_at)} · last used {ago(c.last_used_at)}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-small btn-danger"
+                      disabled={busy === c.id}
+                      onClick={() =>
+                        run(c.id, async () => {
+                          await call(`/api/account/connections/${c.id}`, "DELETE");
+                          setStatus((s) => ({ ...s, connections: s.connections.filter((x) => x.id !== c.id) }));
+                        })
+                      }
+                    >
+                      Disconnect
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <details className="advanced">
+              <summary>Advanced: use with other MCP apps</summary>
+              <p className="muted">
+                For MCP clients that can&rsquo;t sign in with OAuth, you can create a private connector URL. Anyone with
+                this URL can use your connector, so keep it secret.
+              </p>
+              {personalUrl && <CopyField value={personalUrl} multiline />}
+              <div className="actions">
                 <button
                   type="button"
-                  className="btn btn-small btn-danger"
-                  disabled={busy === c.id}
+                  className="btn btn-small"
+                  disabled={busy === "personal"}
                   onClick={() =>
-                    run(c.id, async () => {
-                      await call(`/api/account/connections/${c.id}`, "DELETE");
-                      setStatus((s) => ({ ...s, connections: s.connections.filter((x) => x.id !== c.id) }));
+                    run("personal", async () => {
+                      const body = await call("/api/account/personal-token", "POST");
+                      setPersonalUrl(body.url);
+                      setStatus((s) => ({ ...s, personal_token_configured: true }));
                     })
                   }
                 >
-                  Disconnect
+                  {status.personal_token_configured ? "Create a new private URL" : "Create private URL"}
                 </button>
-              </li>
-            ))}
-          </ul>
+                {status.personal_token_configured && (
+                  <button
+                    type="button"
+                    className="btn btn-small btn-danger"
+                    disabled={busy === "personal-off"}
+                    onClick={() =>
+                      run("personal-off", async () => {
+                        await call("/api/account/personal-token", "DELETE");
+                        setPersonalUrl(null);
+                        setStatus((s) => ({ ...s, personal_token_configured: false }));
+                      })
+                    }
+                  >
+                    Turn off private URL
+                  </button>
+                )}
+              </div>
+            </details>
+          </>
         )}
-      </section>
 
-      <details className="advanced">
-        <summary>Advanced: use with other MCP apps</summary>
-        <p className="muted">
-          For MCP clients that can&rsquo;t sign in with OAuth, you can create a private connector URL. Anyone with this
-          URL can use your connector, so keep it secret.
-        </p>
-        {personalUrl && <CopyField value={personalUrl} multiline />}
-        <div className="actions">
-          <button
-            type="button"
-            className="btn btn-small"
-            disabled={busy === "personal"}
-            onClick={() =>
-              run("personal", async () => {
-                const body = await call("/api/account/personal-token", "POST");
-                setPersonalUrl(body.url);
-                setStatus((s) => ({ ...s, personal_token_configured: true }));
-              })
-            }
-          >
-            {status.personal_token_configured ? "Create a new private URL" : "Create private URL"}
-          </button>
-          {status.personal_token_configured && (
-            <button
-              type="button"
-              className="btn btn-small btn-danger"
-              disabled={busy === "personal-off"}
-              onClick={() =>
-                run("personal-off", async () => {
-                  await call("/api/account/personal-token", "DELETE");
-                  setPersonalUrl(null);
-                  setStatus((s) => ({ ...s, personal_token_configured: false }));
-                })
-              }
-            >
-              Turn off private URL
-            </button>
-          )}
-        </div>
-      </details>
-    </>
+        {tab === "faq" && <Faq connectorUrl={connectorUrl} />}
+      </main>
+    </div>
   );
 }
 
-function ICloudForm({ onConnected }: { onConnected: (appleId: string, timeZone: string) => void }) {
-  const [appleId, setAppleId] = useState("");
+function ICloudForm({
+  hint,
+  onConnected,
+}: {
+  hint: AppleIdHint;
+  onConnected: (appleId: string, timeZone: string) => void;
+}) {
+  const [appleId, setAppleId] = useState(hint.email ?? "");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -411,7 +483,7 @@ function ICloudForm({ onConnected }: { onConnected: (appleId: string, timeZone: 
     setError(null);
     const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     try {
-      const res = await fetch("/api/account/icloud", {
+      const res = await apiFetch("/api/account/icloud", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ apple_id: appleId, password, time_zone: browserZone }),
@@ -432,6 +504,13 @@ function ICloudForm({ onConnected }: { onConnected: (appleId: string, timeZone: 
 
   return (
     <form onSubmit={submit}>
+      {hint.viaApple && (
+        <p className="notice ok-notice">
+          {hint.email
+            ? "You signed in with Apple, so your Apple ID is filled in below. Apple still needs an app-specific password before anyone can reach your calendars."
+            : "You signed in with Apple. Apple still needs an app-specific password before anyone can reach your calendars."}
+        </p>
+      )}
       <p>For your security, Apple requires an <strong>app-specific password</strong> (not your normal password):</p>
       <ol className="substeps">
         <li>
@@ -518,7 +597,7 @@ function TimeZoneRow({
   async function save(tz: string) {
     setError(null);
     try {
-      const res = await fetch("/api/account/time-zone", {
+      const res = await apiFetch("/api/account/time-zone", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ time_zone: tz }),
@@ -564,60 +643,5 @@ function TimeZoneRow({
       )}
       {error && <span className="error small">{error}</span>}
     </div>
-  );
-}
-
-function PlanCard({ status, billing }: { status: Status; billing: Billing }) {
-  const pro = status.plan === "pro";
-  const renews = status.subscription_period_end ? prettyWhen(status.subscription_period_end.slice(0, 10)) : null;
-  const waitingForWebhook = billing.justUpgraded && !pro;
-
-  return (
-    <section>
-      <div className={pro ? "card plan-card plan-pro" : "card plan-card"}>
-        <div className="row-between">
-          <div>
-            <div className="step-title">
-              <h2>{pro ? "Pro plan" : "Free plan"}</h2>
-              {pro && status.subscription_status === "past_due" && <span className="pill pill-warn">Payment issue</span>}
-              {pro && status.subscription_cancel_at_period_end && <span className="pill pill-warn">Cancels at period end</span>}
-            </div>
-            {pro ? (
-              <p className="muted">
-                Changes wait for your Mac for as long as it takes.
-                {renews && (status.subscription_cancel_at_period_end ? ` Pro ends on ${renews}.` : ` Renews on ${renews}.`)}
-              </p>
-            ) : (
-              <p className="muted">
-                Changes wait up to 24 hours for your Mac. <strong>Pro</strong> keeps them waiting until your Mac is back,
-                however long it&rsquo;s off, for {billing.priceLabel}.
-              </p>
-            )}
-          </div>
-          {pro
-            ? billing.portalUrl && (
-                <a className="btn btn-small" href={billing.portalUrl} target="_blank" rel="noreferrer">
-                  Manage subscription
-                </a>
-              )
-            : billing.upgradeUrl && (
-                <a className="btn btn-primary" href={billing.upgradeUrl}>
-                  Upgrade to Pro
-                </a>
-              )}
-        </div>
-        {waitingForWebhook && (
-          <p className="notice" style={{ marginTop: 12 }}>
-            Thanks! We&rsquo;re confirming your payment with Stripe. This page switches to Pro automatically in a few
-            seconds.
-          </p>
-        )}
-        {billing.justUpgraded && pro && (
-          <p className="notice ok-notice" style={{ marginTop: 12 }}>
-            You&rsquo;re on Pro. Thanks for upgrading!
-          </p>
-        )}
-      </div>
-    </section>
   );
 }

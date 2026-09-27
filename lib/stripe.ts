@@ -91,3 +91,77 @@ export function portalUrl(email: string) {
 }
 
 export const PRO_PRICE_LABEL = process.env.PRO_PRICE_LABEL ?? "US$4.99/month";
+
+/**
+ * In-page (embedded) Checkout needs a secret key that can create Checkout
+ * Sessions, the matching publishable key and the Pro price. Without them the
+ * upgrade modal falls back to the Payment Link.
+ */
+export function embeddedCheckoutConfig() {
+  const secretKey = process.env.STRIPE_SECRET_KEY;
+  const publishableKey = process.env.STRIPE_PUBLISHABLE_KEY;
+  const priceId = process.env.STRIPE_PRO_PRICE_ID;
+  if (!secretKey || !publishableKey || !priceId) return null;
+  return { secretKey, publishableKey, priceId };
+}
+
+type CheckoutInput = { accountId: string; email: string; customer: string | null; returnUrl: string };
+
+/** Create an embedded Checkout Session for Pro and return its client secret. */
+export async function createProCheckout(input: CheckoutInput) {
+  const config = embeddedCheckoutConfig();
+  if (!config) throw new Error("Embedded checkout isn't configured");
+
+  const create = async (uiMode: string) => {
+    const form = new URLSearchParams({
+      mode: "subscription",
+      ui_mode: uiMode,
+      "line_items[0][price]": config.priceId,
+      "line_items[0][quantity]": "1",
+      client_reference_id: input.accountId,
+      "subscription_data[metadata][account_id]": input.accountId,
+      "metadata[account_id]": input.accountId,
+      return_url: input.returnUrl,
+    });
+    if (input.customer) form.set("customer", input.customer);
+    else form.set("customer_email", input.email);
+
+    const res = await fetch("https://api.stripe.com/v1/checkout/sessions", {
+      method: "POST",
+      headers: { authorization: `Bearer ${config.secretKey}`, "content-type": "application/x-www-form-urlencoded" },
+      body: form,
+    });
+    const body = (await res.json().catch(() => ({}))) as { client_secret?: string; error?: { message?: string; param?: string } };
+    return { ok: res.ok, body };
+  };
+
+  // Newer API versions call it `embedded_page`; older ones `embedded`.
+  let result = await create("embedded_page");
+  if (!result.ok && result.body.error?.param === "ui_mode") result = await create("embedded");
+  if (!result.ok || !result.body.client_secret) {
+    throw new Error(result.body.error?.message ?? "Stripe couldn't start checkout");
+  }
+  return result.body.client_secret;
+}
+
+/** What the header's plan button needs for this account. */
+export function planInfo(o: {
+  account_id: string;
+  email: string;
+  plan: "free" | "pro";
+  subscription_status: string | null;
+  subscription_period_end: string | null;
+  subscription_cancel_at_period_end: boolean;
+}) {
+  const end = o.subscription_period_end ? new Date(o.subscription_period_end) : null;
+  return {
+    plan: o.plan,
+    priceLabel: PRO_PRICE_LABEL,
+    publishableKey: embeddedCheckoutConfig()?.publishableKey ?? null,
+    paymentLinkUrl: upgradeUrl(o.account_id, o.email),
+    portalUrl: portalUrl(o.email),
+    renewsOn: end ? end.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }) : null,
+    cancelsAtPeriodEnd: o.subscription_cancel_at_period_end,
+    pastDue: o.subscription_status === "past_due",
+  };
+}

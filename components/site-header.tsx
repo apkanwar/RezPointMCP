@@ -1,30 +1,44 @@
 import { Show, UserButton } from "@clerk/nextjs";
 import Link from "next/link";
+import { currentOverview } from "@/lib/session";
+import { planInfo } from "@/lib/stripe";
+import DashboardLink from "./dashboard-link";
+import PlanButton from "./plan-button";
 
-export default function SiteHeader() {
+async function signedInPlan() {
+  try {
+    const overview = await currentOverview();
+    return overview ? planInfo(overview) : null;
+  } catch {
+    return null;
+  }
+}
+
+export default async function SiteHeader() {
+  const plan = await signedInPlan();
+
   return (
     <header className="site-header">
       <div className="header-inner">
-        <Link href="/" className="brand">
-          <span className="brand-mark" aria-hidden />
-          RezPointMCP
+        <Link href="/" className="brand" aria-label="RezPointMCP home">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo.png" alt="" width={30} height={30} />
+          <span>
+            Rez<span className="brand-accent">Point</span>
+          </span>
+          <span className="brand-tag">MCP</span>
         </Link>
         <nav>
-          <Link href="/setup">Setup guide</Link>
           <Show
             when="signed-in"
             fallback={
-              <>
-                <Link href="/sign-in">Sign in</Link>
-                <Link href="/sign-up" className="btn btn-small btn-primary">
-                  Get started
-                </Link>
-              </>
+              <Link href="/sign-in" className="btn btn-small btn-primary">
+                Sign in
+              </Link>
             }
           >
-            <Link href="/dashboard" className="btn btn-small">
-              Dashboard
-            </Link>
+            {plan && <PlanButton info={plan} />}
+            <DashboardLink />
             <UserButton />
           </Show>
         </nav>

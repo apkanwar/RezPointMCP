@@ -19,7 +19,7 @@ export function authServerMetadata(origin: string) {
     scopes_supported: [SCOPE],
     client_id_metadata_document_supported: true,
     authorization_response_iss_parameter_supported: true,
-    service_documentation: `${origin}/setup`,
+    service_documentation: `${origin}/dashboard?tab=faq`,
   };
 }
 
@@ -30,7 +30,7 @@ export function protectedResourceMetadata(origin: string) {
     scopes_supported: [SCOPE],
     bearer_methods_supported: ["header"],
     resource_name: "RezPointMCP (Apple Calendar, Reminders & Notes)",
-    resource_documentation: `${origin}/setup`,
+    resource_documentation: `${origin}/dashboard?tab=faq`,
   };
 }
 

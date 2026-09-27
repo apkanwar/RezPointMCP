@@ -1,65 +1,50 @@
 import Link from "next/link";
+import { CalendarIcon, NotesIcon, RemindersIcon } from "@/components/app-icons";
+
+const APPS = [
+  { icon: <CalendarIcon />, name: "Calendar", desc: "Add, move and cancel events.", tag: "iCloud" },
+  { icon: <RemindersIcon />, name: "Reminders", desc: "Create to-dos and tick them off.", tag: "Mac" },
+  { icon: <NotesIcon />, name: "Notes", desc: "Jot down, search and add to notes.", tag: "Mac" },
+];
 
 export default function Home() {
   return (
-    <main className="page">
-      <section className="hero">
-        <p className="eyebrow">Connector for Claude</p>
-        <h1>Your Calendar, Reminders and Notes, handled by Claude.</h1>
-        <p className="lede">
-          Ask in plain words: &ldquo;Move my dentist appointment to Thursday at 4, remind me the day before, and jot the
-          questions I want to ask in a note.&rdquo; Claude does the rest, from any device.
-        </p>
+    <main className="home">
+      <div>
+        <div className="status">
+          <span className="dot" aria-hidden />
+          <span>
+            <strong>Free to use</strong> · works wherever you use Claude
+          </span>
+        </div>
+        <h1 className="headline">
+          <span>Your Apple apps,</span>
+          <span>
+            run by <em>Claude.</em>
+          </span>
+          <span>Just ask.</span>
+        </h1>
         <div className="actions">
-          <Link href="/sign-up" className="btn btn-primary">
-            Get started, it&rsquo;s free
-          </Link>
-          <Link href="/setup" className="btn">
-            See how setup works
+          <Link href="/sign-in" className="btn btn-primary btn-lg">
+            Get Started <span className="arrow" aria-hidden>→</span>
           </Link>
         </div>
-      </section>
+      </div>
 
-      <ul className="platforms">
-        <li>claude.ai</li>
-        <li>Mac &amp; Windows app</li>
-        <li>iPhone</li>
-        <li>iPad</li>
-      </ul>
-
-      <section className="grid-3">
-        <div className="card feature">
-          <h3>📅 Calendar</h3>
-          <p>See what&rsquo;s coming up, add events with alerts, reschedule or cancel them. Connects straight to iCloud.</p>
-        </div>
-        <div className="card feature">
-          <h3>✅ Reminders</h3>
-          <p>Create to-dos with due dates and priorities, tick them off, or move them. Uses the Mac helper.</p>
-        </div>
-        <div className="card feature">
-          <h3>📝 Notes</h3>
-          <p>Search, read, write and append to notes in any folder. Uses the Mac helper.</p>
-        </div>
-      </section>
-
-      <section>
-        <h2>How it works</h2>
-        <ol className="how">
-          <li>
-            <strong>Add the connector to Claude once.</strong> It follows your Claude account to every device.
-          </li>
-          <li>
-            <strong>Calendar</strong> connects straight to iCloud with an app-specific password, so no Mac is needed.
-          </li>
-          <li>
-            <strong>Reminders and Notes</strong> go through an optional helper on your Mac, because Apple has no online
-            way in to them. iCloud syncs every change to your iPhone and iPad as usual.
-          </li>
-        </ol>
-        <p className="muted">
-          We never see your Apple ID password. App-specific passwords are stored encrypted and can be revoked anytime.
-        </p>
-      </section>
+      <div className="app-cards">
+        {APPS.map((a) => (
+          <div key={a.name} className="app-card">
+            <div className="app-icon" aria-hidden>
+              {a.icon}
+            </div>
+            <div>
+              <h3>{a.name}</h3>
+              <p>{a.desc}</p>
+            </div>
+            <span className="pill">{a.tag}</span>
+          </div>
+        ))}
+      </div>
     </main>
   );
 }

@@ -41,20 +41,20 @@ When the Mac is offline, changes to Reminders and Notes (and Calendar, if it isn
 
 - **Lookups aren't queued while the Mac is offline.** Asking "what's on my list?" returns the changes still waiting, so Claude can show them straight away.
 - **Waiting changes can be edited instead of duplicated.** `queue_list` shows them, `queue_update` edits one (for example 6 a.m. → 7 a.m.), and `queue_cancel` drops one. Edits are checked against the original tool's input schema. They're refused once the Mac has picked the change up, so a change never runs half-edited.
-- **Dashboard:** the *Waiting for your Mac* section lists pending changes with a Cancel button.
+- **Dashboard:** the *Queue* tab lists pending changes with a Cancel button.
 - **Enforcement:** expiry is decided in the database from the account's plan, so a client can't extend it.
 
 ### Billing (Stripe)
 
 Pro is sold through Stripe. **Production uses the live "MCP" account**. Preview and development deployments use the test-mode "MCP sandbox" account, so test purchases never touch live billing.
 
-- **Upgrade to Pro** on the dashboard opens a Stripe Payment Link. The account id is passed as `client_reference_id` and the email is prefilled.
-- **Manage subscription** opens Stripe's hosted customer portal, where people can cancel (at the end of the period), update their card or see invoices.
+- **Upgrade to Pro** in the header opens a modal with the Pro benefits. *Continue to checkout* shows Stripe's embedded Checkout inside the modal when `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY` and `STRIPE_PRO_PRICE_ID` are set; otherwise it falls back to the Payment Link. Either way the account id is passed as `client_reference_id`.
+- **Pro** members see a *Pro* button in the header; its *Manage subscription* link opens Stripe's hosted customer portal, where people can cancel (at the end of the period), update their card or see invoices.
 - **Webhook:** Stripe sends `checkout.session.completed` and `customer.subscription.created/updated/deleted` to `/api/stripe/webhook`. The app verifies the `Stripe-Signature` HMAC itself and calls `stripe_apply_event`.
   - Events are idempotent by event id and ordered by event time.
   - `active`, `trialing` and `past_due` mean Pro. Anything else means Free.
   - On upgrade, changes already waiting stop expiring. On downgrade, they get 24 hours.
-- **No Stripe API key is needed.** The app only uses the webhook signing secret and the two public URLs:
+- **The API key is optional.** Without it the app only uses the webhook signing secret and the two public URLs:
 
 | Env var | Value |
 | --- | --- |
@@ -62,6 +62,9 @@ Pro is sold through Stripe. **Production uses the live "MCP" account**. Preview 
 | `STRIPE_PAYMENT_LINK_URL` | Pro Payment Link |
 | `STRIPE_PORTAL_URL` | customer portal login link |
 | `PRO_PRICE_LABEL` | optional, defaults to `US$4.99/month` |
+| `STRIPE_SECRET_KEY` | optional: restricted key with *Checkout Sessions: Write*, enables in-page checkout |
+| `STRIPE_PUBLISHABLE_KEY` | optional: publishable key of the same account |
+| `STRIPE_PRO_PRICE_ID` | Pro price for in-page checkout |
 
 To test a purchase, use a preview deployment and card `4242 4242 4242 4242` with any future expiry date and any CVC. The Stripe env vars are scoped per Vercel environment: live values on Production, test values on Preview and Development.
 
@@ -84,9 +87,9 @@ from public.users u where u.id = a.user_id and lower(u.email) = lower('person@ex
 
 ## Setup (for users)
 
-Open the site and follow **/setup**. In short:
+Sign in, then follow the **Setup** tab on the dashboard. In short:
 
-1. **Create an account** at `/sign-up`. Sign-in uses Clerk, and the email must be verified before Claude can connect.
+1. **Sign in** at `/sign-in`. One page handles both new and returning people (Clerk's combined sign-in-or-up flow, including Google and Apple), and the email must be verified before Claude can connect.
 2. **Connect your Apple account** on the dashboard:
    - **iCloud Calendar (no Mac):** create an app-specific password at account.apple.com (*Sign-In and Security → App-Specific Passwords*), then enter it with your Apple ID. It's checked against iCloud and stored encrypted.
    - **Mac helper (optional, adds Reminders and Notes):** click **Get install command**, paste it into Terminal, and click **OK** when macOS asks whether *osascript* may control Calendar, Reminders and Notes.

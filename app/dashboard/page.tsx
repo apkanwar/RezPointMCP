@@ -1,51 +1,52 @@
+import { currentUser } from "@clerk/nextjs/server";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { originFromHeaders } from "@/lib/http";
 import { MCP_PATH } from "@/lib/oauth";
 import { accountQueue } from "@/lib/account-queue";
-import { PRO_PRICE_LABEL, portalUrl, upgradeUrl } from "@/lib/stripe";
-import { SignOutButton } from "@clerk/nextjs";
 import { agentOnline, currentAccount, sessionToken, signInUrl } from "@/lib/session";
-import Dashboard from "./dashboard";
+import Dashboard, { type Tab } from "./dashboard";
 
 export const metadata = { title: "Dashboard" };
 export const dynamic = "force-dynamic";
 
-type Props = { searchParams: Promise<{ upgraded?: string }> };
+const TABS: Tab[] = ["setup", "queue", "apps", "faq"];
+const APPLE_MAIL = /@(icloud|me|mac)\.com$/i;
+
+type Props = { searchParams: Promise<{ upgraded?: string; tab?: string }> };
+
+/**
+ * An Apple ID email to prefill for iCloud Calendar. Sign in with Apple shares
+ * the Apple ID email (unless the person chose Hide My Email); an iCloud address
+ * is almost always an Apple ID too.
+ */
+async function appleIdHint(accountEmail: string) {
+  const user = await currentUser().catch(() => null);
+  const apple = user?.externalAccounts.find((a) => a.provider.includes("apple"));
+  const appleEmail = apple?.emailAddress;
+  if (appleEmail && !appleEmail.endsWith("privaterelay.appleid.com")) return { email: appleEmail, viaApple: true };
+  if (APPLE_MAIL.test(accountEmail)) return { email: accountEmail, viaApple: !!apple };
+  return { email: null, viaApple: !!apple };
+}
 
 export default async function DashboardPage({ searchParams }: Props) {
-  const justUpgraded = (await searchParams).upgraded === "1";
+  const params = await searchParams;
   const state = await currentAccount({ sync: true });
   if (state.status === "signed_out") redirect(signInUrl("/dashboard"));
   if (state.status === "unverified") return <VerifyEmail email={state.email} />;
   const overview = state.overview;
   const origin = originFromHeaders(await headers());
   const queue = await accountQueue((await sessionToken())!);
+  const tab = TABS.includes(params.tab as Tab) ? (params.tab as Tab) : "setup";
 
   return (
-    <main className="page">
-      <div className="dash-head">
-        <div>
-          <p className="eyebrow">Signed in as {overview.email}</p>
-          <h1>Your setup</h1>
-        </div>
-        <SignOutButton>
-          <button type="button" className="btn btn-small">
-            Sign out
-          </button>
-        </SignOutButton>
-      </div>
-      <Dashboard
-        initial={{ ...overview, agent_online: agentOnline(overview), queue }}
-        connectorUrl={`${origin}${MCP_PATH}`}
-        billing={{
-          upgradeUrl: upgradeUrl(overview.account_id, overview.email),
-          portalUrl: portalUrl(overview.email),
-          priceLabel: PRO_PRICE_LABEL,
-          justUpgraded,
-        }}
-      />
-    </main>
+    <Dashboard
+      initial={{ ...overview, agent_online: agentOnline(overview), queue }}
+      initialTab={tab}
+      connectorUrl={`${origin}${MCP_PATH}`}
+      appleId={await appleIdHint(overview.email)}
+      justUpgraded={params.upgraded === "1"}
+    />
   );
 }
 
