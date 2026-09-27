@@ -3,6 +3,7 @@
 import { EmbeddedCheckout, EmbeddedCheckoutProvider } from "@stripe/react-stripe-js";
 import { loadStripe, type Stripe } from "@stripe/stripe-js";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { apiFetch } from "@/lib/api-fetch";
 
 export type PlanInfo = {
   plan: "free" | "pro";
@@ -39,7 +40,7 @@ export default function PlanButton({ info }: { info: PlanInfo }) {
   }, [open]);
 
   const fetchClientSecret = useCallback(async () => {
-    const res = await fetch("/api/stripe/checkout", { method: "POST" });
+    const res = await apiFetch("/api/stripe/checkout", { method: "POST" });
     const body = await res.json().catch(() => ({}));
     if (!res.ok || !body.client_secret) {
       const message = body.error ?? "Couldn't start checkout";
@@ -119,7 +120,6 @@ export default function PlanButton({ info }: { info: PlanInfo }) {
               {info.priceLabel.split("/")[0]}
               <span className="per">/{info.priceLabel.split("/")[1] ?? "month"}</span>
             </h2>
-            <p className="muted">Everything in Free, plus a queue that waits for your Mac as long as it takes.</p>
             <ul className="checklist">
               {BENEFITS.map((b) => (
                 <li key={b}>{b}</li>

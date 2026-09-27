@@ -2,6 +2,7 @@ import { Show, UserButton } from "@clerk/nextjs";
 import Link from "next/link";
 import { currentOverview } from "@/lib/session";
 import { planInfo } from "@/lib/stripe";
+import DashboardLink from "./dashboard-link";
 import PlanButton from "./plan-button";
 
 async function signedInPlan() {
@@ -37,9 +38,7 @@ export default async function SiteHeader() {
             }
           >
             {plan && <PlanButton info={plan} />}
-            <Link href="/dashboard" className="nav-link">
-              Dashboard
-            </Link>
+            <DashboardLink />
             <UserButton />
           </Show>
         </nav>

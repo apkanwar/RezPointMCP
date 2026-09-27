@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import CopyField from "@/components/copy-field";
+import { apiFetch, clerkSignedOut } from "@/lib/api-fetch";
 import Faq from "./faq";
 import type { Overview, QueueItem } from "@/lib/session";
 
@@ -25,9 +26,10 @@ function until(iso: string) {
 }
 
 async function call(url: string, method: string) {
-  const res = await fetch(url, { method });
+  const res = await apiFetch(url, { method });
   const body = await res.json().catch(() => ({}));
-  if (res.status === 401) window.location.assign("/sign-in?redirect_url=%2Fdashboard");
+  // Only leave the page when Clerk agrees the session is gone.
+  if (res.status === 401 && clerkSignedOut()) window.location.assign("/sign-in?redirect_url=%2Fdashboard");
   if (!res.ok) throw new Error(body.error ?? "Something went wrong");
   return body;
 }
@@ -481,7 +483,7 @@ function ICloudForm({
     setError(null);
     const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     try {
-      const res = await fetch("/api/account/icloud", {
+      const res = await apiFetch("/api/account/icloud", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ apple_id: appleId, password, time_zone: browserZone }),
@@ -595,7 +597,7 @@ function TimeZoneRow({
   async function save(tz: string) {
     setError(null);
     try {
-      const res = await fetch("/api/account/time-zone", {
+      const res = await apiFetch("/api/account/time-zone", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ time_zone: tz }),

@@ -24,9 +24,6 @@
   --line: rgba(0, 0, 0, 0.07);
   --line-strong: rgba(0, 0, 0, 0.1);
   --header-bg: rgba(245, 248, 255, 0.85);
-  --glow-1: rgba(0, 153, 255, 0.09);
-  --glow-2: rgba(0, 193, 255, 0.07);
-  --grid: rgba(0, 100, 200, 0.035);
   --tone-blue: #eff6ff;
   --tone-teal: #e6fffb;
   --tone-violet: #f3e8ff;
@@ -38,13 +35,13 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0b1220;
+    --bg: #1a2130;
     --fg: #eef3fc;
     --body: #b7c3dc;
     --muted: #8391ad;
-    --card: #131c2e;
-    --surface: #131c2e;
-    --surface-2: #0f1727;
+    --card: #232c3d;
+    --surface: #232c3d;
+    --surface-2: #1e2636;
     --border: rgba(160, 190, 255, 0.12);
     --line: rgba(160, 190, 255, 0.1);
     --line-strong: rgba(160, 190, 255, 0.16);
@@ -57,13 +54,10 @@
     --warn: #f0c050;
     --warn-bg: rgba(240, 192, 80, 0.13);
     --danger: #ff6b6b;
-    --code: #0c1424;
-    --shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
-    --shadow-lg: 0 10px 36px rgba(0, 0, 0, 0.45);
-    --header-bg: rgba(11, 18, 32, 0.82);
-    --glow-1: rgba(0, 153, 255, 0.16);
-    --glow-2: rgba(0, 193, 255, 0.1);
-    --grid: rgba(120, 170, 255, 0.05);
+    --code: #1a2130;
+    --shadow: 0 2px 12px rgba(0, 0, 0, 0.22);
+    --shadow-lg: 0 10px 36px rgba(0, 0, 0, 0.3);
+    --header-bg: rgba(26, 33, 48, 0.88);
     --tone-blue: rgba(46, 168, 255, 0.14);
     --tone-teal: rgba(45, 212, 191, 0.14);
     --tone-violet: rgba(169, 139, 230, 0.16);
@@ -84,18 +78,6 @@ body {
   font: 15px/1.7 var(--font-body);
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
-}
-/* soft glow + faint grid, as on rezpoint.xyz */
-body::before, body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; }
-body::before {
-  background:
-    radial-gradient(ellipse 70% 55% at 5% 0%, var(--glow-1) 0%, transparent 65%),
-    radial-gradient(ellipse 55% 45% at 100% 90%, var(--glow-2) 0%, transparent 60%),
-    radial-gradient(ellipse 40% 35% at 55% 50%, rgba(0,153,255,0.04) 0%, transparent 70%);
-}
-body::after {
-  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
-  background-size: 48px 48px;
 }
 ::selection { background: rgba(0, 153, 255, 0.2); color: var(--fg); }
 a { color: var(--accent); text-decoration: none; }
@@ -322,7 +304,7 @@ code { background: var(--code); border-radius: 6px; padding: 1px 5px; font: 13px
 .btn-pro:hover { border-color: transparent; }
 
 /* modal (upgrade / plan) */
-.modal { width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; border: 1px solid var(--line); border-radius: 20px; padding: 28px; background: var(--card); color: var(--fg); box-shadow: 0 30px 80px rgba(0, 10, 40, 0.35); }
+.modal { white-space: normal; text-align: left; width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; border: 1px solid var(--line); border-radius: 20px; padding: 28px; background: var(--card); color: var(--fg); box-shadow: 0 30px 80px rgba(0, 10, 40, 0.35); }
 .modal-wide { width: min(560px, calc(100vw - 32px)); padding: 20px; }
 .modal::backdrop { background: rgba(8, 14, 28, 0.45); backdrop-filter: blur(3px); }
 .modal[open] { animation: fadeUp .35s var(--ease) both; }
