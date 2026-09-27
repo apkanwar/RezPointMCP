@@ -1,1 +1,149 @@
-# AppleMCP
+# RezPointMCP
+
+A remote [Model Context Protocol](https://modelcontextprotocol.io) server that lets Claude (or any MCP client) read and update **Apple Calendar**, **Reminders** and **Notes** from a plain-language prompt, for example:
+
+> "Move my dentist appointment to Thursday at 4, remind me the day before to confirm, and add a note with the questions I want to ask."
+
+**Live:** https://mcp.rezpoint.xyz. The connector URL for Claude is `https://mcp.rezpoint.xyz/api/mcp`. Production visits to the old `*.vercel.app` address redirect there; machine endpoints work on both addresses.
+
+## Platforms
+
+Add the connector once and it follows your Claude account: claude.ai in any browser, the Mac and Windows apps, and the iPhone and iPad apps.
+
+- **Calendar** connects **directly to iCloud** over CalDAV using an app-specific password, so no Mac is needed.
+- **Reminders and Notes** have no public iCloud API, since Apple syncs them over private CloudKit. They go through the optional **Mac helper** described below. iCloud then syncs the changes to your iPhone and iPad.
+
+## How it works
+
+Apple has no web API for Notes or Reminders. This project uses a small agent on your Mac that runs each request locally through AppleScript (JavaScript for Automation):
+
+```
+Claude ──MCP──▶ Vercel (Next.js, /api/mcp/<token>) ──▶ Supabase (command queue)
+                                                              ▲
+                              Mac agent (launchd + osascript) ─┘ polls, runs, reports result
+```
+
+1. Claude calls a tool such as `calendar_create_event` on the Vercel-hosted MCP server.
+2. The server queues the command in Supabase and waits up to ~45s for the result.
+3. The agent on your Mac claims the command, runs it against Calendar, Reminders or Notes, and writes the result back.
+4. The server returns the result to Claude. If the Mac is asleep, the command stays queued for 10 minutes, and Claude can check on it with `check_command`.
+
+Your calendar, reminder and note data stays on your Mac. The queue holds only the parameters and results of each command, and they are deleted after 7 days.
+
+## Queue and plans (Mac helper)
+
+When the Mac is offline, changes to Reminders and Notes (and Calendar, if it isn't connected through iCloud) wait in a queue and run in order a few seconds after the Mac comes back.
+
+| Plan | Queued changes wait |
+| --- | --- |
+| Free | up to 24 hours |
+| Pro | until the Mac is back, however long that takes |
+
+- **Lookups aren't queued while the Mac is offline.** Asking "what's on my list?" returns the changes still waiting, so Claude can show them straight away.
+- **Waiting changes can be edited instead of duplicated.** `queue_list` shows them, `queue_update` edits one (for example 6 a.m. → 7 a.m.), and `queue_cancel` drops one. Edits are checked against the original tool's input schema. They're refused once the Mac has picked the change up, so a change never runs half-edited.
+- **Dashboard:** the *Waiting for your Mac* section lists pending changes with a Cancel button.
+- **Enforcement:** expiry is decided in the database from the account's plan, so a client can't extend it.
+
+### Billing (Stripe)
+
+Pro is sold through Stripe. **Production uses the live "MCP" account**. Preview and development deployments use the test-mode "MCP sandbox" account, so test purchases never touch live billing.
+
+- **Upgrade to Pro** on the dashboard opens a Stripe Payment Link. The account id is passed as `client_reference_id` and the email is prefilled.
+- **Manage subscription** opens Stripe's hosted customer portal, where people can cancel (at the end of the period), update their card or see invoices.
+- **Webhook:** Stripe sends `checkout.session.completed` and `customer.subscription.created/updated/deleted` to `/api/stripe/webhook`. The app verifies the `Stripe-Signature` HMAC itself and calls `stripe_apply_event`.
+  - Events are idempotent by event id and ordered by event time.
+  - `active`, `trialing` and `past_due` mean Pro. Anything else means Free.
+  - On upgrade, changes already waiting stop expiring. On downgrade, they get 24 hours.
+- **No Stripe API key is needed.** The app only uses the webhook signing secret and the two public URLs:
+
+| Env var | Value |
+| --- | --- |
+| `STRIPE_WEBHOOK_SECRET` | signing secret of the webhook endpoint |
+| `STRIPE_PAYMENT_LINK_URL` | Pro Payment Link |
+| `STRIPE_PORTAL_URL` | customer portal login link |
+| `PRO_PRICE_LABEL` | optional, defaults to `US$4.99/month` |
+
+To test a purchase, use a preview deployment and card `4242 4242 4242 4242` with any future expiry date and any CVC. The Stripe env vars are scoped per Vercel environment: live values on Production, test values on Preview and Development.
+
+Accounts can still be switched manually, for example for comps:
+
+```sql
+update public.accounts a set plan = 'pro'
+from public.users u where u.id = a.user_id and lower(u.email) = lower('person@example.com');
+```
+
+## Tools
+
+| App | Tools |
+| --- | --- |
+| Status | `apple_status` (what's connected, whether the Mac is online, the time zone and local time, and the queue size), `check_command` |
+| Queue | `queue_list`, `queue_update`, `queue_cancel` |
+| Calendar | `calendar_list_calendars`, `calendar_list_events`, `calendar_create_event`, `calendar_update_event`, `calendar_delete_event` |
+| Reminders | `reminders_list_lists`, `reminders_list`, `reminders_create`, `reminders_update` (including complete or move), `reminders_delete` |
+| Notes | `notes_list_folders`, `notes_search`, `notes_get`, `notes_create`, `notes_update` (replace, append or move), `notes_delete` |
+
+## Setup (for users)
+
+Open the site and follow **/setup**. In short:
+
+1. **Create an account** at `/sign-up`. Sign-in uses Clerk, and the email must be verified before Claude can connect.
+2. **Connect your Apple account** on the dashboard:
+   - **iCloud Calendar (no Mac):** create an app-specific password at account.apple.com (*Sign-In and Security → App-Specific Passwords*), then enter it with your Apple ID. It's checked against iCloud and stored encrypted.
+   - **Mac helper (optional, adds Reminders and Notes):** click **Get install command**, paste it into Terminal, and click **OK** when macOS asks whether *osascript* may control Calendar, Reminders and Notes.
+3. **Add the connector in Claude:** *Settings → Connectors → Add custom connector*, name it **RezPointMCP**, URL `https://mcp.rezpoint.xyz/api/mcp`. Claude opens a sign-in window. Sign in and click **Allow**.
+4. Ask Claude something like "What's on my calendar tomorrow?"
+
+For MCP clients without OAuth, the dashboard's *Advanced* section creates a private connector URL (`/api/mcp/amcp_…`).
+
+## Authentication
+
+`/api/mcp` is an OAuth 2.1 protected resource. Clients discover everything from the `401` response:
+
+| Endpoint | Purpose |
+| --- | --- |
+| `/.well-known/oauth-protected-resource[/api/mcp]` | RFC 9728 protected resource metadata |
+| `/.well-known/oauth-authorization-server` | RFC 8414 authorization server metadata (also served at `openid-configuration`) |
+| `/oauth/register` | RFC 7591 dynamic client registration (public or confidential clients) |
+| `/oauth/authorize` | Clerk sign-in (verified email required), then a consent screen. Authorization code with **PKCE S256 required** |
+| `/oauth/token` | `authorization_code` and `refresh_token` grants. Refresh tokens rotate on every use |
+| `/oauth/revoke` | RFC 7009 token revocation |
+
+URL-based client IDs (Client ID Metadata Documents) are also supported. Access tokens last 1 hour and refresh tokens 90 days. Users can disconnect apps from the dashboard.
+
+## Deploying your own
+
+1. **Supabase:** apply the migrations in `supabase/migrations/`, then register the server secret's hash:
+   ```sql
+   insert into private.settings (key, value)
+   values ('server_secret_hash', encode(extensions.digest('<SERVER_SECRET>', 'sha256'), 'hex'));
+   ```
+2. **Vercel:** import this repo and set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SERVER_SECRET`, `ENCRYPTION_KEY`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` (see `.env.example`). The Clerk keys can come from the Vercel Marketplace integration. Set `PUBLIC_URL` to the canonical origin (e.g. `https://mcp.rezpoint.xyz`). It becomes the OAuth issuer and connector URL, and production `*.vercel.app` page visits redirect to it.
+
+### Security model
+
+- Every table has RLS enabled and no policies, so the publishable key alone can't read anything. All access goes through `SECURITY DEFINER` RPCs.
+- **Agent and MCP RPCs** require the caller's bearer token: the agent token (`amag_`), an OAuth access token (`amoa_`) or a private connector token (`amcp_`).
+- **Auth and OAuth RPCs** also require `SERVER_SECRET`, which only the Vercel app holds, so they can't be called directly with the public key.
+- **Sign-in is handled by Clerk:** email verification, password reset and optional social or two-factor sign-in. After verifying the Clerk session, the server identifies the account to the database as `clerk:<userId>`. That form is only accepted by RPCs that also require `SERVER_SECRET`. Accounts are created on first sign-in, and only for a verified primary email.
+- All tokens are 256-bit random values and only their SHA-256 hashes are stored.
+- **iCloud credentials:** app-specific passwords are encrypted with AES-256-GCM by the Vercel app before storage, with `ENCRYPTION_KEY` held only in Vercel. An app-specific password can't sign in to the Apple ID or change the account, and the user can revoke it at account.apple.com. Connection attempts are limited to 10 per hour per IP.
+- **Rate limits:** client registrations and iCloud connection attempts. Clerk rate-limits sign-in itself.
+- **Browser protections:** state-changing requests check `Origin`, and pages send `frame-ancestors 'none'`.
+- The consent screen shows the redirect host, because an app's display name is self-declared and could be spoofed.
+- Destructive tools are annotated with `destructiveHint` so clients ask for confirmation.
+
+## Limitations
+
+- The Mac helper only runs commands while the Mac is on, awake and logged in.
+- Calendar changes to a recurring event apply to the whole series. Recurring events are expanded when listed through iCloud, but not through the Mac helper.
+- Reminders and Notes need a Mac that is on and signed in to the user's iCloud.
+- Replacing a note's body rewrites it as simple formatting (headings, bullets, paragraphs). Use `append` to keep rich content and attachments. Locked notes can't be read or edited.
+
+## Development
+
+```bash
+npm install
+cp .env.example .env.local   # fill in values
+npm run dev                   # http://localhost:3000
+npm run typecheck
+```

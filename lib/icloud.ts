@@ -1,0 +1,425 @@
+import ICAL from "ical.js";
+import { type DAVCalendar, createDAVClient } from "tsdav";
+import { addDays, dateInZone, formatInZone, isDateOnly, isValidTimeZone, parseInZone } from "./tz";
+
+// Apple Calendar via iCloud CalDAV, used when the user connected iCloud with
+// an app-specific password. Works without a Mac.
+
+export type ICloudCredentials = { appleId: string; password: string };
+
+const SERVER_URL = () => process.env.CALDAV_SERVER_URL ?? "https://caldav.icloud.com";
+const PRODID = "-//RezPointMCP//EN";
+
+export class ICloudAuthError extends Error {
+  constructor() {
+    super(
+      "Apple didn't accept these iCloud details. Check the Apple ID, and use an app-specific password (not your regular Apple ID password).",
+    );
+  }
+}
+
+function basicAuth(c: ICloudCredentials) {
+  return `Basic ${Buffer.from(`${c.appleId}:${c.password}`).toString("base64")}`;
+}
+
+/** Check credentials with a single PROPFIND before the heavier discovery. */
+async function checkAuth(c: ICloudCredentials) {
+  const res = await fetch(SERVER_URL(), {
+    method: "PROPFIND",
+    headers: { authorization: basicAuth(c), depth: "0", "content-type": "application/xml; charset=utf-8" },
+    body: '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:current-user-principal/></d:prop></d:propfind>',
+    signal: AbortSignal.timeout(15000),
+  });
+  if (res.status === 401 || res.status === 403) throw new ICloudAuthError();
+  if (!res.ok && res.status !== 207) throw new Error(`iCloud returned HTTP ${res.status}`);
+}
+
+async function connect(c: ICloudCredentials) {
+  await checkAuth(c);
+  const client = await createDAVClient({
+    serverUrl: SERVER_URL(),
+    credentials: { username: c.appleId, password: c.password },
+    authMethod: "Basic",
+    defaultAccountType: "caldav",
+  });
+  const calendars = (await client.fetchCalendars()).filter((cal) => cal.components?.includes("VEVENT"));
+  return { client, calendars };
+}
+
+type Session = Awaited<ReturnType<typeof connect>>;
+
+function calendarName(cal: DAVCalendar) {
+  return typeof cal.displayName === "string" && cal.displayName ? cal.displayName : cal.url.split("/").filter(Boolean).pop()!;
+}
+
+/** Verify credentials and return the calendar names (used when connecting). */
+export async function verifyICloud(c: ICloudCredentials) {
+  const { calendars } = await connect(c);
+  return calendars.map(calendarName);
+}
+
+// --------------------------------------------------------------- iCalendar
+
+function registerTimezones(vcal: ICAL.Component) {
+  for (const vtz of vcal.getAllSubcomponents("vtimezone")) {
+    const tzid = vtz.getFirstPropertyValue("tzid");
+    if (typeof tzid === "string" && !ICAL.TimezoneService.has(tzid)) ICAL.TimezoneService.register(vtz);
+  }
+}
+
+type When = { date: string } | { dateTime: Date };
+
+/** ICAL.Time -> absolute instant (or all-day date), honouring TZID/floating times. */
+function whenOf(t: ICAL.Time, userTz: string): When {
+  if (t.isDate) return { date: t.toString().slice(0, 10) };
+  // `timezone` holds the raw TZID when ical.js had no VTIMEZONE for it.
+  const tzid = t.zone?.tzid ?? (t as unknown as { timezone?: string }).timezone;
+  if (tzid === "UTC" || tzid === "Z") return { dateTime: t.toJSDate() };
+  if (tzid && tzid !== "floating" && ICAL.TimezoneService.has(tzid)) return { dateTime: t.toJSDate() };
+  // Unregistered TZID: try it as an IANA name; floating times use the user's zone.
+  const naive = t.toString().replace(/Z$/, "").slice(0, 19);
+  const zone = tzid && tzid !== "floating" && isValidTimeZone(tzid) ? tzid : userTz;
+  return { dateTime: parseInZone(naive, zone) };
+}
+
+function fmt(w: When, tz: string) {
+  return "date" in w ? w.date : formatInZone(w.dateTime, tz);
+}
+
+function textProp(comp: ICAL.Component, name: string): string | null {
+  const v = comp.getFirstPropertyValue(name);
+  return typeof v === "string" && v ? v : null;
+}
+
+export type EventOut = {
+  id: string;
+  calendar: string;
+  title: string;
+  start: string;
+  end: string;
+  all_day: boolean;
+  location: string | null;
+  notes: string | null;
+  recurring: boolean;
+};
+
+function eventOut(
+  url: string,
+  calendar: string,
+  item: ICAL.Component,
+  start: ICAL.Time,
+  end: ICAL.Time,
+  recurring: boolean,
+  tz: string,
+): EventOut {
+  const s = whenOf(start, tz);
+  const e = whenOf(end, tz);
+  return {
+    id: url,
+    calendar,
+    title: textProp(item, "summary") ?? "(no title)",
+    start: fmt(s, tz),
+    // All-day DTEND is exclusive in iCalendar; report the inclusive last day.
+    end: "date" in e ? addDays(e.date, -1) : fmt(e, tz),
+    all_day: "date" in s,
+    location: textProp(item, "location"),
+    notes: textProp(item, "description"),
+    recurring,
+  };
+}
+
+function instant(w: When) {
+  return "date" in w ? Date.parse(`${w.date}T00:00:00Z`) : w.dateTime.getTime();
+}
+
+/** Expand one calendar object into the occurrences overlapping [from, to). */
+function occurrences(data: string, url: string, calendar: string, from: Date, to: Date, tz: string): EventOut[] {
+  const vcal = ICAL.Component.fromString(data);
+  registerTimezones(vcal);
+  const vevents = vcal.getAllSubcomponents("vevent");
+  const master = vevents.find((v) => !v.hasProperty("recurrence-id"));
+  if (!master) return [];
+  const event = new ICAL.Event(master);
+  for (const ex of vevents) if (ex !== master) event.relateException(ex);
+
+  const overlaps = (s: ICAL.Time, e: ICAL.Time) =>
+    instant(whenOf(s, tz)) < to.getTime() && instant(whenOf(e, tz)) > from.getTime();
+
+  if (!event.isRecurring()) {
+    const end = event.endDate ?? event.startDate;
+    return overlaps(event.startDate, end) ? [eventOut(url, calendar, master, event.startDate, end, false, tz)] : [];
+  }
+
+  const out: EventOut[] = [];
+  const it = event.iterator();
+  for (let next = it.next(), guard = 0; next && guard < 2000; next = it.next(), guard++) {
+    const d = event.getOccurrenceDetails(next);
+    if (instant(whenOf(d.startDate, tz)) >= to.getTime()) break;
+    if (overlaps(d.startDate, d.endDate)) {
+      out.push(eventOut(url, calendar, d.item.component, d.startDate, d.endDate, true, tz));
+    }
+  }
+  return out;
+}
+
+function toIcalTime(value: string, tz: string, allDay: boolean): ICAL.Time {
+  if (allDay) return ICAL.Time.fromDateString(isDateOnly(value) ? value : dateInZone(parseInZone(value, tz), tz));
+  return ICAL.Time.fromJSDate(parseInZone(value, tz), true);
+}
+
+function setTime(comp: ICAL.Component, name: "dtstart" | "dtend", t: ICAL.Time) {
+  comp.removeAllProperties(name);
+  comp.addPropertyWithValue(name, t);
+}
+
+function setText(comp: ICAL.Component, name: string, value: string | undefined) {
+  if (value === undefined) return;
+  comp.removeAllProperties(name);
+  if (value !== "") comp.addPropertyWithValue(name, value);
+}
+
+function touch(comp: ICAL.Component) {
+  const now = ICAL.Time.fromJSDate(new Date(), true);
+  for (const name of ["dtstamp", "last-modified"]) {
+    comp.removeAllProperties(name);
+    comp.addPropertyWithValue(name, now);
+  }
+}
+
+// ------------------------------------------------------------------ actions
+
+export type CalendarContext = { creds: ICloudCredentials; timeZone: string };
+
+function findCalendar(s: Session, name?: string) {
+  if (!s.calendars.length) throw new Error("No iCloud calendars found for this Apple ID.");
+  if (!name) {
+    // iCloud lists calendars in no useful order; prefer the usual default names.
+    const preferred = ["calendar", "home", "personal"];
+    return (
+      preferred.map((n) => s.calendars.find((c) => calendarName(c).toLowerCase() === n)).find(Boolean) ??
+      s.calendars[0]
+    );
+  }
+  const hit = s.calendars.find((c) => calendarName(c).toLowerCase() === name.trim().toLowerCase());
+  if (!hit) throw new Error(`No calendar named "${name}". Available: ${s.calendars.map(calendarName).join(", ")}`);
+  return hit;
+}
+
+function calendarForUrl(s: Session, url: string) {
+  const cal = s.calendars
+    .filter((c) => url.startsWith(c.url))
+    .sort((a, b) => b.url.length - a.url.length)[0];
+  if (!cal) throw new Error("That event id doesn't belong to any of your iCloud calendars.");
+  return cal;
+}
+
+async function loadObject(s: Session, id: string) {
+  const cal = calendarForUrl(s, id);
+  let obj;
+  try {
+    [obj] = await s.client.fetchCalendarObjects({ calendar: cal, objectUrls: [id] });
+  } catch (err) {
+    if (/\b404\b/.test(String((err as Error).message))) throw new Error(`No event with id ${id}. It may have been deleted.`);
+    throw err;
+  }
+  if (!obj?.data) throw new Error(`No event with id ${id}. It may have been deleted.`);
+  const vcal = ICAL.Component.fromString(obj.data);
+  registerTimezones(vcal);
+  const master = vcal.getAllSubcomponents("vevent").find((v) => !v.hasProperty("recurrence-id"));
+  if (!master) throw new Error("That calendar item isn't an event.");
+  return { cal, obj, vcal, master };
+}
+
+function summarize(url: string, cal: DAVCalendar, master: ICAL.Component, tz: string): EventOut {
+  const e = new ICAL.Event(master);
+  return eventOut(url, calendarName(cal), master, e.startDate, e.endDate ?? e.startDate, e.isRecurring(), tz);
+}
+
+async function ensureOk(res: Response, what: string) {
+  if (res.status === 401 || res.status === 403) throw new ICloudAuthError();
+  if (res.status === 412) throw new Error(`The event changed on another device while ${what}. Please try again.`);
+  if (!res.ok) throw new Error(`iCloud returned HTTP ${res.status} while ${what}.`);
+}
+
+export const icloudCalendar = {
+  async list_calendars(ctx: CalendarContext) {
+    const s = await connect(ctx.creds);
+    return s.calendars.map((c) => ({ name: calendarName(c), color: c.calendarColor ?? null, writable: true }));
+  },
+
+  async list_events(
+    ctx: CalendarContext,
+    p: { start: string; end: string; calendar?: string; query?: string; limit?: number },
+  ) {
+    const tz = ctx.timeZone;
+    const from = parseInZone(p.start, tz);
+    const to = parseInZone(p.end, tz);
+    if (!(to > from)) throw new Error("end must be after start");
+    const s = await connect(ctx.creds);
+    const cals = p.calendar ? [findCalendar(s, p.calendar)] : s.calendars;
+    const q = p.query?.toLowerCase();
+
+    const perCal = await Promise.all(
+      cals.map(async (cal) => {
+        const objects = await s.client.fetchCalendarObjects({
+          calendar: cal,
+          timeRange: { start: from.toISOString(), end: to.toISOString() },
+        });
+        return objects.flatMap((o) => {
+          try {
+            return o.data ? occurrences(o.data, o.url, calendarName(cal), from, to, tz) : [];
+          } catch {
+            return []; // skip unparsable objects rather than failing the whole list
+          }
+        });
+      }),
+    );
+
+    const events = perCal
+      .flat()
+      .filter((e) => !q || [e.title, e.location, e.notes].some((f) => f?.toLowerCase().includes(q)))
+      .sort((a, b) => instantOf(a, tz) - instantOf(b, tz));
+    const limit = p.limit ?? 100;
+    return { time_zone: tz, count: events.length, truncated: events.length > limit, events: events.slice(0, limit) };
+  },
+
+  async create_event(
+    ctx: CalendarContext,
+    p: {
+      title: string;
+      start: string;
+      end?: string;
+      all_day?: boolean;
+      calendar?: string;
+      location?: string;
+      notes?: string;
+      url?: string;
+      alert_minutes_before?: number;
+    },
+  ) {
+    const tz = ctx.timeZone;
+    const allDay = p.all_day ?? (isDateOnly(p.start) && (!p.end || isDateOnly(p.end)));
+    const start = toIcalTime(p.start, tz, allDay);
+    let end: ICAL.Time;
+    if (p.end) {
+      end = toIcalTime(p.end, tz, allDay);
+      // Users give an inclusive last day for all-day events; DTEND is exclusive.
+      if (allDay) end.adjust(1, 0, 0, 0);
+    } else {
+      end = start.clone();
+      if (allDay) end.adjust(1, 0, 0, 0);
+      else end.adjust(0, 1, 0, 0);
+    }
+    if (end.compare(start) <= 0) throw new Error("end must be after start");
+
+    const uid = crypto.randomUUID().toUpperCase();
+    const vcal = new ICAL.Component("vcalendar");
+    vcal.addPropertyWithValue("version", "2.0");
+    vcal.addPropertyWithValue("prodid", PRODID);
+    const vevent = new ICAL.Component("vevent");
+    vevent.addPropertyWithValue("uid", uid);
+    touch(vevent);
+    setTime(vevent, "dtstart", start);
+    setTime(vevent, "dtend", end);
+    setText(vevent, "summary", p.title);
+    setText(vevent, "location", p.location);
+    setText(vevent, "description", p.notes);
+    setText(vevent, "url", p.url);
+    if (typeof p.alert_minutes_before === "number") {
+      const alarm = new ICAL.Component("valarm");
+      alarm.addPropertyWithValue("action", "DISPLAY");
+      alarm.addPropertyWithValue("description", p.title);
+      alarm.addPropertyWithValue("trigger", ICAL.Duration.fromSeconds(-60 * p.alert_minutes_before));
+      vevent.addSubcomponent(alarm);
+    }
+    vcal.addSubcomponent(vevent);
+
+    const s = await connect(ctx.creds);
+    const cal = findCalendar(s, p.calendar);
+    const filename = `${uid}.ics`;
+    await ensureOk(
+      await s.client.createCalendarObject({ calendar: cal, iCalString: vcal.toString(), filename }),
+      "creating the event",
+    );
+    const url = new URL(filename, cal.url.endsWith("/") ? cal.url : `${cal.url}/`).toString();
+    return { created: summarize(url, cal, vevent, tz) };
+  },
+
+  async update_event(
+    ctx: CalendarContext,
+    p: {
+      id: string;
+      title?: string;
+      start?: string;
+      end?: string;
+      all_day?: boolean;
+      location?: string;
+      notes?: string;
+      url?: string;
+    },
+  ) {
+    const tz = ctx.timeZone;
+    const s = await connect(ctx.creds);
+    const { cal, obj, vcal, master } = await loadObject(s, p.id);
+    const event = new ICAL.Event(master);
+    const wasAllDay = event.startDate.isDate;
+    const allDay = p.all_day ?? (p.start ? isDateOnly(p.start) || (wasAllDay && !p.start.includes("T")) : wasAllDay);
+
+    setText(master, "summary", p.title);
+    setText(master, "location", p.location);
+    setText(master, "description", p.notes);
+    setText(master, "url", p.url);
+
+    if (p.start !== undefined || p.end !== undefined || p.all_day !== undefined) {
+      const oldDuration = event.duration;
+      const start = p.start !== undefined ? toIcalTime(p.start, tz, allDay) : event.startDate;
+      if (p.all_day !== undefined && p.start === undefined) {
+        // Switching between all-day and timed without a new start.
+        const w = whenOf(event.startDate, tz);
+        const iso = "date" in w ? w.date : formatInZone(w.dateTime, tz);
+        setTime(master, "dtstart", toIcalTime(iso, tz, allDay));
+      } else {
+        setTime(master, "dtstart", start);
+      }
+      const newStart = master.getFirstPropertyValue("dtstart") as ICAL.Time;
+      let end: ICAL.Time;
+      if (p.end !== undefined) {
+        end = toIcalTime(p.end, tz, allDay);
+        if (allDay) end.adjust(1, 0, 0, 0);
+      } else if (allDay !== wasAllDay) {
+        end = newStart.clone();
+        if (allDay) end.adjust(1, 0, 0, 0);
+        else end.adjust(0, 1, 0, 0);
+      } else {
+        end = newStart.clone();
+        end.addDuration(oldDuration);
+      }
+      if (end.compare(newStart) <= 0) throw new Error("end must be after start");
+      master.removeAllProperties("duration");
+      setTime(master, "dtend", end);
+    }
+
+    const seq = Number(master.getFirstPropertyValue("sequence") ?? 0);
+    master.removeAllProperties("sequence");
+    master.addPropertyWithValue("sequence", seq + 1);
+    touch(master);
+
+    await ensureOk(
+      await s.client.updateCalendarObject({ calendarObject: { url: obj.url, etag: obj.etag, data: vcal.toString() } }),
+      "saving the event",
+    );
+    return { updated: summarize(obj.url, cal, master, tz) };
+  },
+
+  async delete_event(ctx: CalendarContext, p: { id: string }) {
+    const s = await connect(ctx.creds);
+    const { cal, obj, master } = await loadObject(s, p.id);
+    const summary = summarize(obj.url, cal, master, ctx.timeZone);
+    await ensureOk(await s.client.deleteCalendarObject({ calendarObject: { url: obj.url, etag: obj.etag } }), "deleting the event");
+    return { deleted: summary };
+  },
+};
+
+function instantOf(e: EventOut, tz: string) {
+  return e.all_day ? parseInZone(e.start, tz).getTime() : Date.parse(e.start);
+}
