@@ -44,7 +44,7 @@ When the Mac is offline, changes to Reminders and Notes (and Calendar, if it isn
 
 ### Billing (Stripe)
 
-Pro is sold through Stripe (currently the **MCP sandbox** account, in test mode):
+Pro is sold through Stripe. **Production uses the live "MCP" account**. Preview and development deployments use the test-mode "MCP sandbox" account, so test purchases never touch live billing.
 
 - **Upgrade to Pro** on the dashboard opens a Stripe Payment Link. The account id is passed as `client_reference_id` and the email is prefilled.
 - **Manage subscription** opens Stripe's hosted customer portal, where people can cancel (at the end of the period), update their card or see invoices.
@@ -61,7 +61,7 @@ Pro is sold through Stripe (currently the **MCP sandbox** account, in test mode)
 | `STRIPE_PORTAL_URL` | customer portal login link |
 | `PRO_PRICE_LABEL` | optional, defaults to `US$4.99/month` |
 
-To test a purchase, use card `4242 4242 4242 4242` with any future expiry date and any CVC. To go live, create the same product, Payment Link, portal and webhook in live mode, then swap the three env vars.
+To test a purchase, use a preview deployment and card `4242 4242 4242 4242` with any future expiry date and any CVC. The Stripe env vars are scoped per Vercel environment: live values on Production, test values on Preview and Development.
 
 Accounts can still be switched manually, for example for comps:
 
