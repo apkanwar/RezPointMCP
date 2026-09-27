@@ -16,7 +16,10 @@ export type Overview = {
   icloud_apple_id: string | null;
   icloud_connected_at: string | null;
   time_zone: string | null;
+  plan: "free" | "pro";
 };
+
+export type QueueItem = { id: string; summary: string; queued_at: string; edited_at: string | null; expires_at: string | null };
 
 export async function sessionToken() {
   return (await cookies()).get(SESSION_COOKIE)?.value;

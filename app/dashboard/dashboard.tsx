@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import CopyField from "@/components/copy-field";
-import type { Overview } from "@/lib/session";
+import type { Overview, QueueItem } from "@/lib/session";
 
-type Status = Overview & { agent_online: boolean };
+type Status = Overview & { agent_online: boolean; queue: QueueItem[] };
 
 function ago(iso: string | null) {
   if (!iso) return "never";
@@ -14,6 +14,13 @@ function ago(iso: string | null) {
   if (s < 3600) return `${Math.round(s / 60)} min ago`;
   if (s < 86400) return `${Math.round(s / 3600)} h ago`;
   return new Date(iso).toLocaleDateString();
+}
+
+function until(iso: string) {
+  const s = Math.round((Date.parse(iso) - Date.now()) / 1000);
+  if (s <= 60) return "in under a minute";
+  if (s < 3600) return `in ${Math.round(s / 60)} min`;
+  return `in ${Math.round(s / 3600)} h`;
 }
 
 async function call(url: string, method: string) {
@@ -251,6 +258,60 @@ export default function Dashboard({ initial, connectorUrl }: { initial: Status; 
           </div>
         </li>
       </ol>
+
+      <section>
+        <div className="step-title">
+          <h2>Waiting for your Mac</h2>
+          <span className={status.plan === "pro" ? "pill pill-accent" : "pill"}>
+            {status.plan === "pro" ? "Pro · waits until your Mac is back" : "Free · waits up to 24 hours"}
+          </span>
+        </div>
+        {status.queue.length === 0 ? (
+          <p className="muted">
+            Nothing waiting. When your Mac is off, new Reminders and Notes changes appear here until it&rsquo;s back.
+          </p>
+        ) : (
+          <>
+            <p className="muted">
+              These changes run as soon as your Mac is online. To change one, just ask Claude, for example
+              &ldquo;make that 6am reminder 7am&rdquo;, and it edits the waiting change instead of adding another.
+            </p>
+            <ul className="list">
+              {status.queue.map((q) => (
+                <li key={q.id} className="list-row">
+                  <div>
+                    <strong>{q.summary}</strong>
+                    <div className="muted small">
+                      Queued {ago(q.queued_at)}
+                      {q.edited_at ? ` · edited ${ago(q.edited_at)}` : ""}
+                      {q.expires_at ? ` · expires ${until(q.expires_at)}` : " · never expires"}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-small btn-danger"
+                    disabled={busy === q.id}
+                    onClick={() =>
+                      run(q.id, async () => {
+                        await call(`/api/account/queue/${q.id}`, "DELETE");
+                        setStatus((s) => ({ ...s, queue: s.queue.filter((x) => x.id !== q.id) }));
+                      })
+                    }
+                  >
+                    Cancel
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {status.plan === "free" && (
+          <p className="hint">
+            <strong>Pro</strong> keeps changes waiting until your Mac is back, however long it&rsquo;s off. Upgrades are
+            coming soon.
+          </p>
+        )}
+      </section>
 
       <section>
         <h2>Connected apps</h2>

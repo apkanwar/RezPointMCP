@@ -1,22 +1,15 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { type MacApp, isRead, schemaFor, schemas, summarize } from "./actions";
 import { type CalendarContext, ICloudAuthError, icloudCalendar } from "./icloud";
-import { type App, getCommand, runOnMac } from "./queue";
+import { type QueuedCommand, cancelQueued, getCommand, listQueue, runOnMac, updateQueued } from "./queue";
 import { formatInZone } from "./tz";
-
-const dateTime = z
-  .string()
-  .describe(
-    "ISO 8601 date-time, e.g. 2026-10-02T15:30:00. Without an offset it is interpreted in the user's time zone (see apple_status).",
-  );
-const dateOnlyOrTime = z
-  .string()
-  .describe("ISO 8601 date (2026-10-02) or date-time (2026-10-02T09:00:00), in the user's time zone unless an offset is given.");
 
 /** Everything a tool call needs to know about the account, resolved once per request. */
 export type ToolContext = {
   token: string;
   origin: string;
+  plan: "free" | "pro";
   icloud: CalendarContext["creds"] | null;
   icloudError: string | null;
   timeZone: string;
@@ -27,6 +20,11 @@ export type ToolContext = {
 const AGENT_ONLINE_MS = 2 * 60_000;
 const agentOnline = (ctx: ToolContext) =>
   !!ctx.agent.lastSeen && Date.now() - Date.parse(ctx.agent.lastSeen) < AGENT_ONLINE_MS;
+
+const QUEUE_POLICY = {
+  free: "Changes wait up to 24 hours for the Mac (Free plan).",
+  pro: "Changes wait until the Mac is back, however long that takes (Pro plan).",
+};
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 
@@ -39,29 +37,75 @@ function dropUndefined<T extends Record<string, unknown>>(obj: T): T {
   return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as T;
 }
 
+function describeQueued(ctx: ToolContext, c: QueuedCommand) {
+  return {
+    queue_id: c.id,
+    summary: summarize(c.app, c.action, c.params),
+    app: c.app,
+    action: c.action,
+    params: c.params,
+    queued_at: formatInZone(new Date(c.created_at), ctx.timeZone),
+    edited_at: c.updated_at ? formatInZone(new Date(c.updated_at), ctx.timeZone) : null,
+    expires_at: c.expires_at ? formatInZone(new Date(c.expires_at), ctx.timeZone) : "never",
+  };
+}
+
+async function queueView(ctx: ToolContext) {
+  const items = await listQueue(ctx.token);
+  return items.map((c) => describeQueued(ctx, c));
+}
+
+const EDIT_HINT =
+  "These haven't reached the user's Apple apps yet. To change one, use queue_update with its queue_id instead of queuing another change for the same item; use queue_cancel to drop it.";
+
 /** Run on the user's Mac via the helper agent. */
-async function onMac(ctx: ToolContext, app: App, action: string, params: Record<string, unknown>) {
+async function onMac(ctx: ToolContext, app: MacApp, action: string, params: Record<string, unknown>) {
+  const what = app === "calendar" ? "Calendar" : app === "reminders" ? "Reminders" : "Notes";
   if (!ctx.agent.configured) {
-    const what = app === "calendar" ? "Calendar" : app === "reminders" ? "Reminders" : "Notes";
     const how =
       app === "calendar"
         ? "Connect iCloud (works without a Mac) or install the Mac helper"
         : "Apple doesn't offer a web API for Reminders or Notes, so these need the free Mac helper";
     return text(`${what} isn't set up yet. ${how}: ${ctx.origin}/dashboard`, true);
   }
-  const cmd = await runOnMac(ctx.token, app, action, dropUndefined(params));
+
+  const online = agentOnline(ctx);
+  const read = isRead(app, action);
+
+  // A lookup can't be answered while the Mac is away; show what's waiting instead.
+  if (read && !online) {
+    return text({
+      mac_online: false,
+      last_seen: ctx.agent.lastSeen ? formatInZone(new Date(ctx.agent.lastSeen), ctx.timeZone) : null,
+      message: `The user's Mac is offline, so current ${what} can't be read right now.`,
+      queued_changes: await queueView(ctx),
+      queue_policy: QUEUE_POLICY[ctx.plan],
+      hint: EDIT_HINT,
+    });
+  }
+
+  const cmd = await runOnMac(ctx.token, app, action, dropUndefined(params), { isRead: read, wait: online });
   switch (cmd.status) {
     case "succeeded":
-      return text(cmd.result ?? { ok: true });
+      return text("result" in cmd && cmd.result != null ? cmd.result : { ok: true });
     case "failed":
     case "expired":
-      return text(`The Mac helper reported an error: ${cmd.error ?? "unknown error"}`, true);
-    default: {
-      const hint = agentOnline(ctx)
-        ? "The Mac is online but the command is still running."
-        : "The user's Mac appears to be offline (asleep, logged out, or helper not running). The command runs if it comes back within 10 minutes, otherwise it expires.";
-      return text(`Command ${cmd.id} is queued (status: ${cmd.status}). ${hint} Use check_command with this id to get the result.`);
-    }
+    case "cancelled":
+      return text(`The Mac helper reported an error: ${("error" in cmd && cmd.error) || cmd.status}`, true);
+    default:
+      if (read) {
+        return text(`The Mac is taking a while to answer. Check again with check_command (command_id ${cmd.id}).`);
+      }
+      return text({
+        status: "queued",
+        queue_id: cmd.id,
+        message: online
+          ? "The Mac is online and working on it; it should apply in a moment."
+          : `The user's Mac is offline. This change will apply automatically when it's back. ${QUEUE_POLICY[ctx.plan]}`,
+        expires_at: cmd.expires_at ? formatInZone(new Date(cmd.expires_at), ctx.timeZone) : "never",
+        queued_changes: await queueView(ctx),
+        hint: EDIT_HINT,
+      });
   }
 }
 
@@ -100,26 +144,30 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
     {
       title: "Apple connector status",
       description:
-        "See which Apple apps are connected, the user's time zone and current local time. Call this first when you need to resolve relative dates like 'tomorrow at 3pm'.",
+        "See which Apple apps are connected, whether the Mac helper is online, how many changes are queued, and the user's time zone and current local time. Call this first when you need to resolve relative dates like 'tomorrow at 3pm'.",
       inputSchema: z.object({}),
       annotations: readOnly,
     },
     async () => {
       const online = agentOnline(ctx);
-      const macApps = ctx.agent.configured ? (online ? "available" : "Mac helper offline") : "needs the Mac helper";
+      const macApps = ctx.agent.configured ? (online ? "available" : "Mac offline; changes are queued") : "needs the Mac helper";
+      const queued = ctx.agent.configured ? await listQueue(token) : [];
       return text({
         calendar: ctx.icloud
           ? "available (iCloud, works from any device)"
           : ctx.agent.configured
             ? online
               ? "available (via Mac helper)"
-              : "Mac helper offline"
+              : "Mac offline; changes are queued"
             : "not connected",
         reminders: macApps,
         notes: macApps,
         time_zone: ctx.timeZone,
         time_zone_source: ctx.timeZoneSource,
         local_now: formatInZone(new Date(), ctx.timeZone),
+        plan: ctx.plan,
+        queue_policy: QUEUE_POLICY[ctx.plan],
+        queued_changes: queued.length,
         mac_helper: ctx.agent.configured
           ? { online, last_seen: ctx.agent.lastSeen, computer: ctx.agent.info?.computer ?? null }
           : null,
@@ -143,13 +191,94 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
     },
   );
 
+  // ------------------------------------------------------------------ queue
+  server.registerTool(
+    "queue_list",
+    {
+      title: "List queued changes",
+      description:
+        "List Reminders/Notes/Calendar changes waiting for the user's Mac to come online. Show these to the user alongside their items so they can edit or cancel them.",
+      inputSchema: z.object({}),
+      annotations: readOnly,
+    },
+    async () => {
+      const items = await queueView(ctx);
+      return text({
+        mac_online: agentOnline(ctx),
+        queue_policy: QUEUE_POLICY[ctx.plan],
+        count: items.length,
+        queued_changes: items,
+        hint: items.length ? EDIT_HINT : undefined,
+      });
+    },
+  );
+
+  server.registerTool(
+    "queue_update",
+    {
+      title: "Edit a queued change",
+      description:
+        "Edit a change that is still waiting for the Mac, e.g. move a queued reminder from 6am to 7am or rename a queued note. Use this instead of queuing a second change for the same item. `set` holds the fields to change (same fields as the original tool); `remove` lists optional fields to drop.",
+      inputSchema: z.object({
+        queue_id: z.string().uuid().describe("queue_id from queue_list or a queued response."),
+        set: z.record(z.string(), z.unknown()).optional().describe('Fields to change, e.g. {"due": "2026-10-02T07:00:00"}.'),
+        remove: z.array(z.string()).optional().describe("Optional fields to remove from the queued change."),
+      }),
+      annotations: write,
+    },
+    async ({ queue_id, set, remove }) => {
+      const current = (await listQueue(token)).find((c) => c.id === queue_id);
+      if (!current) {
+        const cmd = await getCommand(token, queue_id);
+        return text(
+          cmd
+            ? `That change is no longer waiting (status: ${cmd.status}), so it can't be edited. If it already ran, change the item itself instead.`
+            : "No queued change with that id.",
+          true,
+        );
+      }
+      const schema = schemaFor(current.app, current.action);
+      if (!schema) return text("This kind of queued change can't be edited; cancel it and queue a new one.", true);
+
+      const merged: Record<string, unknown> = { ...current.params, ...(set ?? {}) };
+      for (const key of remove ?? []) delete merged[key];
+      if (current.params.id !== undefined && merged.id !== current.params.id) {
+        return text("A queued change can't be retargeted to a different item; cancel it and queue a new one.", true);
+      }
+      const parsed = schema.safeParse(merged);
+      if (!parsed.success) {
+        return text(`Those changes aren't valid: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`, true);
+      }
+
+      const updated = await updateQueued(token, queue_id, dropUndefined(parsed.data as Record<string, unknown>));
+      if (!updated) return text("The Mac picked this change up just now, so it can no longer be edited. Change the item itself instead.", true);
+      return text({ updated: describeQueued(ctx, updated) });
+    },
+  );
+
+  server.registerTool(
+    "queue_cancel",
+    {
+      title: "Cancel a queued change",
+      description: "Cancel a change that is still waiting for the Mac. Changes that already ran can't be cancelled.",
+      inputSchema: z.object({ queue_id: z.string().uuid() }),
+      annotations: destructive,
+    },
+    async ({ queue_id }) => {
+      const current = (await listQueue(token)).find((c) => c.id === queue_id);
+      const ok = await cancelQueued(token, queue_id);
+      if (!ok) return text("That change is no longer waiting, so it can't be cancelled.", true);
+      return text({ cancelled: current ? summarize(current.app, current.action, current.params) : queue_id });
+    },
+  );
+
   // -------------------------------------------------------------- calendar
   server.registerTool(
     "calendar_list_calendars",
     {
       title: "List calendars",
-      description: "List the calendars in Apple Calendar, including whether each one is writable.",
-      inputSchema: z.object({}),
+      description: "List the calendars in Apple Calendar.",
+      inputSchema: schemas.calendar.list_calendars,
       annotations: readOnly,
     },
     async () => calendar(ctx, "list_calendars", {}),
@@ -161,13 +290,7 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
       title: "List calendar events",
       description:
         "List Apple Calendar events within a time range, with recurring events expanded. Keep ranges small (days to a few weeks) for speed.",
-      inputSchema: z.object({
-        start: dateTime.describe("Range start (inclusive)."),
-        end: dateTime.describe("Range end (exclusive)."),
-        calendar: z.string().optional().describe("Only this calendar (by name)."),
-        query: z.string().optional().describe("Case-insensitive text to match in the title, location or notes."),
-        limit: z.number().int().min(1).max(200).optional(),
-      }),
+      inputSchema: schemas.calendar.list_events,
       annotations: readOnly,
     },
     async (args) => calendar(ctx, "list_events", args),
@@ -179,22 +302,7 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
       title: "Create calendar event",
       description:
         "Create an event in Apple Calendar. If no calendar is given, the main calendar is used. Defaults to 1 hour when end is omitted; a date without a time makes an all-day event (end is the inclusive last day).",
-      inputSchema: z.object({
-        title: z.string().min(1),
-        start: dateTime,
-        end: dateTime.optional(),
-        all_day: z.boolean().optional(),
-        calendar: z.string().optional().describe("Calendar name (see calendar_list_calendars)."),
-        location: z.string().optional(),
-        notes: z.string().optional(),
-        url: z.string().optional(),
-        alert_minutes_before: z
-          .number()
-          .int()
-          .min(0)
-          .optional()
-          .describe("Add a notification this many minutes before the start."),
-      }),
+      inputSchema: schemas.calendar.create_event,
       annotations: write,
     },
     async (args) => calendar(ctx, "create_event", args),
@@ -206,17 +314,7 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
       title: "Update calendar event",
       description:
         "Change fields of an existing event, found by the id returned from list/create. For a recurring event this changes the whole series.",
-      inputSchema: z.object({
-        id: z.string().describe("Event id (uid) from calendar_list_events."),
-        calendar: z.string().optional().describe("Calendar the event is in, if known (faster lookup)."),
-        title: z.string().optional(),
-        start: dateTime.optional(),
-        end: dateTime.optional(),
-        all_day: z.boolean().optional(),
-        location: z.string().optional(),
-        notes: z.string().optional(),
-        url: z.string().optional(),
-      }),
+      inputSchema: schemas.calendar.update_event,
       annotations: write,
     },
     async (args) => calendar(ctx, "update_event", args),
@@ -228,22 +326,21 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
       title: "Delete calendar event",
       description:
         "Delete an event from Apple Calendar (for a recurring event, the whole series). Confirm with the user before deleting.",
-      inputSchema: z.object({
-        id: z.string(),
-        calendar: z.string().optional(),
-      }),
+      inputSchema: schemas.calendar.delete_event,
       annotations: destructive,
     },
     async (args) => calendar(ctx, "delete_event", args),
   );
 
   // ------------------------------------------------------------- reminders
+  const queueNote = " If the Mac is offline, results include queued changes that can be edited with queue_update.";
+
   server.registerTool(
     "reminders_list_lists",
     {
       title: "List reminder lists",
       description: "List the lists in Apple Reminders with their number of incomplete reminders.",
-      inputSchema: z.object({}),
+      inputSchema: schemas.reminders.list_lists,
       annotations: readOnly,
     },
     async () => onMac(ctx, "reminders", "list_lists", {}),
@@ -253,14 +350,8 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
     "reminders_list",
     {
       title: "List reminders",
-      description: "List reminders, incomplete ones by default.",
-      inputSchema: z.object({
-        list: z.string().optional().describe("Only this list (by name)."),
-        include_completed: z.boolean().optional(),
-        due_before: dateOnlyOrTime.optional().describe("Only reminders due before this time."),
-        query: z.string().optional().describe("Case-insensitive text to match in the title or notes."),
-        limit: z.number().int().min(1).max(200).optional(),
-      }),
+      description: `List reminders, incomplete ones by default.${queueNote}`,
+      inputSchema: schemas.reminders.list_reminders,
       annotations: readOnly,
     },
     async (args) => onMac(ctx, "reminders", "list_reminders", args),
@@ -270,16 +361,9 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
     "reminders_create",
     {
       title: "Create reminder",
-      description: "Create a reminder in Apple Reminders. Uses the default list if none is given.",
-      inputSchema: z.object({
-        title: z.string().min(1),
-        list: z.string().optional(),
-        notes: z.string().optional(),
-        due: dateOnlyOrTime.optional().describe("Due date. A date without a time creates an all-day reminder."),
-        remind_at: dateTime.optional().describe("When to show the notification (defaults to due time if it has one)."),
-        priority: z.enum(["none", "low", "medium", "high"]).optional(),
-        flagged: z.boolean().optional(),
-      }),
+      description:
+        "Create a reminder in Apple Reminders (default list if none is given). If the Mac is offline this is queued; check queue_list first and edit a queued reminder instead of adding a near-duplicate.",
+      inputSchema: schemas.reminders.create_reminder,
       annotations: write,
     },
     async (args) => onMac(ctx, "reminders", "create_reminder", args),
@@ -289,17 +373,9 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
     "reminders_update",
     {
       title: "Update reminder",
-      description: "Update a reminder: rename, change notes/due date/priority, mark complete or incomplete, or move to another list.",
-      inputSchema: z.object({
-        id: z.string().describe("Reminder id from reminders_list."),
-        title: z.string().optional(),
-        notes: z.string().optional(),
-        due: dateOnlyOrTime.nullable().optional().describe("New due date, or null to clear it."),
-        priority: z.enum(["none", "low", "medium", "high"]).optional(),
-        flagged: z.boolean().optional(),
-        completed: z.boolean().optional(),
-        list: z.string().optional().describe("Move the reminder to this list."),
-      }),
+      description:
+        "Update an existing reminder: rename, change notes/due date/priority, mark complete or incomplete, or move to another list. To change a reminder that is still queued, use queue_update instead.",
+      inputSchema: schemas.reminders.update_reminder,
       annotations: write,
     },
     async (args) => onMac(ctx, "reminders", "update_reminder", args),
@@ -310,7 +386,7 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
     {
       title: "Delete reminder",
       description: "Delete a reminder. Prefer marking it complete unless the user asked to delete it.",
-      inputSchema: z.object({ id: z.string() }),
+      inputSchema: schemas.reminders.delete_reminder,
       annotations: destructive,
     },
     async (args) => onMac(ctx, "reminders", "delete_reminder", args),
@@ -322,7 +398,7 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
     {
       title: "List note folders",
       description: "List folders in Apple Notes (across accounts such as iCloud) with note counts.",
-      inputSchema: z.object({}),
+      inputSchema: schemas.notes.list_folders,
       annotations: readOnly,
     },
     async () => onMac(ctx, "notes", "list_folders", {}),
@@ -332,14 +408,8 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
     "notes_search",
     {
       title: "Search notes",
-      description:
-        "Find notes by title (and optionally body text). With no query, returns the most recently modified notes.",
-      inputSchema: z.object({
-        query: z.string().optional(),
-        search_body: z.boolean().optional().describe("Also match note body text (slower)."),
-        folder: z.string().optional().describe("Only this folder (by name)."),
-        limit: z.number().int().min(1).max(100).optional(),
-      }),
+      description: `Find notes by title (and optionally body text). With no query, returns the most recently modified notes.${queueNote}`,
+      inputSchema: schemas.notes.search_notes,
       annotations: readOnly,
     },
     async (args) => onMac(ctx, "notes", "search_notes", args),
@@ -350,7 +420,7 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
     {
       title: "Read note",
       description: "Get a note's full text by id.",
-      inputSchema: z.object({ id: z.string() }),
+      inputSchema: schemas.notes.get_note,
       annotations: readOnly,
     },
     async (args) => onMac(ctx, "notes", "get_note", args),
@@ -361,12 +431,8 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
     {
       title: "Create note",
       description:
-        "Create a note in Apple Notes. The body is plain text; lines starting with '- ' become bullet points and '# ' headings.",
-      inputSchema: z.object({
-        title: z.string().min(1),
-        body: z.string().optional(),
-        folder: z.string().optional().describe("Folder name; defaults to the default Notes folder."),
-      }),
+        "Create a note in Apple Notes. The body is plain text; lines starting with '- ' become bullet points and '# ' headings. If the Mac is offline this is queued; edit a queued note with queue_update rather than creating another.",
+      inputSchema: schemas.notes.create_note,
       annotations: write,
     },
     async (args) => onMac(ctx, "notes", "create_note", args),
@@ -377,14 +443,8 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
     {
       title: "Update note",
       description:
-        "Update a note. Use append to add text to the end (safest); body replaces the entire content. Notes with attachments or rich formatting may lose formatting when replaced.",
-      inputSchema: z.object({
-        id: z.string(),
-        title: z.string().optional(),
-        body: z.string().optional().describe("Replace the whole body with this text."),
-        append: z.string().optional().describe("Text to append to the end of the note."),
-        folder: z.string().optional().describe("Move the note to this folder."),
-      }),
+        "Update an existing note. Use append to add text to the end (safest); body replaces the entire content. To change a note that is still queued, use queue_update instead.",
+      inputSchema: schemas.notes.update_note,
       annotations: write,
     },
     async (args) => onMac(ctx, "notes", "update_note", args),
@@ -395,7 +455,7 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
     {
       title: "Delete note",
       description: "Delete a note (it moves to Recently Deleted). Confirm with the user first.",
-      inputSchema: z.object({ id: z.string() }),
+      inputSchema: schemas.notes.delete_note,
       annotations: destructive,
     },
     async (args) => onMac(ctx, "notes", "delete_note", args),

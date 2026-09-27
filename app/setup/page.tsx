@@ -179,11 +179,16 @@ export default async function SetupPage() {
           </p>
         </details>
         <details>
-          <summary>Claude says my Mac is offline</summary>
+          <summary>What happens to Reminders and Notes when my Mac is off?</summary>
           <p>
-            The helper only works while your Mac is on, awake and logged in. Requests wait up to 10 minutes for your Mac.
-            Check the status on your <Link href="/dashboard">dashboard</Link>. If it stays offline, run the install
-            command again.
+            Your changes wait in a queue and run automatically, in order, a few seconds after your Mac is back online. On
+            the Free plan they wait up to 24 hours; on Pro they wait until your Mac is back, however long that takes.
+          </p>
+          <p>
+            You can change waiting items before they run. Ask Claude &ldquo;what&rsquo;s on my list?&rdquo; and it shows
+            what&rsquo;s queued; then say, for example, &ldquo;make that 6am reminder 7am&rdquo; and it edits the waiting
+            change instead of adding a second one. You can also cancel waiting changes from your{" "}
+            <Link href="/dashboard">dashboard</Link>. Calendar isn&rsquo;t affected if you connected iCloud.
           </p>
         </details>
         <details>

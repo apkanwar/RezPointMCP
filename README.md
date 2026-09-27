@@ -28,11 +28,33 @@ Claude ──MCP──▶ Vercel (Next.js, /api/mcp/<token>) ──▶ Supabase 
 
 Your calendar, reminder and note data stays on your Mac. The queue holds only the parameters and results of each command, and they are deleted after 7 days.
 
+## Queue and plans (Mac helper)
+
+When the Mac is offline, changes to Reminders and Notes (and Calendar, if it isn't connected through iCloud) wait in a queue and run in order a few seconds after the Mac comes back.
+
+| Plan | Queued changes wait |
+| --- | --- |
+| Free | up to 24 hours |
+| Pro | until the Mac is back, however long that takes |
+
+- **Lookups aren't queued while the Mac is offline.** Asking "what's on my list?" returns the changes still waiting, so Claude can show them straight away.
+- **Waiting changes can be edited instead of duplicated.** `queue_list` shows them, `queue_update` edits one (for example 6 a.m. → 7 a.m.), and `queue_cancel` drops one. Edits are checked against the original tool's input schema. They're refused once the Mac has picked the change up, so a change never runs half-edited.
+- **Dashboard:** the *Waiting for your Mac* section lists pending changes with a Cancel button.
+- **Enforcement:** expiry is decided in the database from the account's plan, so a client can't extend it.
+
+There's no billing yet. Upgrade an account manually with:
+
+```sql
+update public.accounts a set plan = 'pro'
+from public.users u where u.id = a.user_id and lower(u.email) = lower('person@example.com');
+```
+
 ## Tools
 
 | App | Tools |
 | --- | --- |
-| Status | `apple_status` (is the Mac online, and its time zone and local time), `check_command` |
+| Status | `apple_status` (what's connected, whether the Mac is online, the time zone and local time, and the queue size), `check_command` |
+| Queue | `queue_list`, `queue_update`, `queue_cancel` |
 | Calendar | `calendar_list_calendars`, `calendar_list_events`, `calendar_create_event`, `calendar_update_event`, `calendar_delete_event` |
 | Reminders | `reminders_list_lists`, `reminders_list`, `reminders_create`, `reminders_update` (including complete or move), `reminders_delete` |
 | Notes | `notes_list_folders`, `notes_search`, `notes_get`, `notes_create`, `notes_update` (replace, append or move), `notes_delete` |

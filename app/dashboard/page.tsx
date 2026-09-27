@@ -2,7 +2,8 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { originFromHeaders } from "@/lib/http";
 import { MCP_PATH } from "@/lib/oauth";
-import { agentOnline, currentOverview } from "@/lib/session";
+import { accountQueue } from "@/lib/account-queue";
+import { agentOnline, currentOverview, sessionToken } from "@/lib/session";
 import Dashboard from "./dashboard";
 
 export const metadata = { title: "Dashboard" };
@@ -12,6 +13,7 @@ export default async function DashboardPage() {
   const overview = await currentOverview();
   if (!overview) redirect("/login?next=/dashboard");
   const origin = originFromHeaders(await headers());
+  const queue = await accountQueue((await sessionToken())!);
 
   return (
     <main className="page">
@@ -26,7 +28,7 @@ export default async function DashboardPage() {
           </button>
         </form>
       </div>
-      <Dashboard initial={{ ...overview, agent_online: agentOnline(overview) }} connectorUrl={`${origin}${MCP_PATH}`} />
+      <Dashboard initial={{ ...overview, agent_online: agentOnline(overview), queue }} connectorUrl={`${origin}${MCP_PATH}`} />
     </main>
   );
 }

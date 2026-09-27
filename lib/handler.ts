@@ -10,6 +10,7 @@ const INSTRUCTIONS = `Tools for the user's Apple Calendar, Reminders and Notes, 
 - Call apple_status first to see what's connected and to get the current date/time and time zone for relative dates.
 - Date-times without an offset are interpreted in the user's time zone.
 - Calendar works through iCloud from any device; Reminders and Notes need the user's Mac helper.
+- When the Mac is offline, changes are queued and applied when it comes back. Queued changes can be listed (queue_list), edited (queue_update) and cancelled (queue_cancel). When the user wants to change something that is still queued, edit the queued change instead of adding another one.
 - Look up ids with the list/search tools before updating or deleting. Confirm destructive actions with the user.`;
 
 /** 401 that points OAuth clients at our protected resource metadata (RFC 9728). */
@@ -66,6 +67,7 @@ type McpContextRow = {
   agent_configured: boolean;
   agent_last_seen: string | null;
   agent_info: Record<string, unknown> | null;
+  plan: string;
 };
 
 function toolContext(row: McpContextRow, token: string, origin: string): ToolContext {
@@ -88,6 +90,7 @@ function toolContext(row: McpContextRow, token: string, origin: string): ToolCon
   return {
     token,
     origin,
+    plan: row.plan === "pro" ? "pro" : "free",
     icloud,
     icloudError,
     timeZone,
