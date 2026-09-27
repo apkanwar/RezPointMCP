@@ -256,10 +256,21 @@ code { background: var(--code); border-radius: 6px; padding: 1px 5px; font: 13px
 .footer-links { display: flex; flex-wrap: wrap; gap: 20px; }
 .site-footer p { margin: 0; }
 .footer-links a { color: var(--body); font-weight: 500; }
-.legal { max-width: 720px; }
-.legal h2 { margin-top: 32px; }
-.legal ul { padding-left: 20px; }
-.legal li { margin-bottom: 8px; }
+/* privacy + terms, styled like rezpoint.xyz policy pages */
+.policy { max-width: 1024px; margin: 0 auto; padding: 72px 20px 96px; animation: fadeUp .6s var(--ease) both; }
+.policy-card { border: 1px solid var(--line-strong); border-radius: 18px; background: color-mix(in srgb, var(--surface) 72%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: var(--shadow); padding: 36px 40px 44px; font-size: 16px; line-height: 1.75; color: var(--fg); }
+.policy-card h1 { text-align: center; font-size: clamp(32px, 5vw, 48px); font-weight: 600; letter-spacing: -0.025em; margin: 0; }
+.policy-card .policy-date { text-align: center; font-size: 14px; opacity: .8; margin: 12px 0 32px; }
+.policy-card h2 { font-size: 24px; font-weight: 600; margin: 28px 0 8px; }
+.policy-card p { margin: 0 0 8px; }
+.policy-card ul { list-style: disc; padding-left: 24px; margin: 8px 0; }
+.policy-card li { margin-bottom: 4px; }
+.policy-card a { color: inherit; text-decoration: underline; text-underline-offset: 4px; }
+.policy-card a:hover { color: var(--accent); }
+@media (max-width: 640px) {
+  .policy { padding: 40px 16px 64px; }
+  .policy-card { padding: 28px 22px 32px; }
+}
 
 /* home */
 .home { max-width: 1200px; margin: 0 auto; padding: 72px 20px 96px; display: grid; grid-template-columns: 1.05fr 1fr; gap: 56px; align-items: center; min-height: calc(100vh - 72px - 90px); }
