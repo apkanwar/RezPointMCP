@@ -36,7 +36,7 @@ async function call(url: string, method: string) {
 
 export type Tab = "setup" | "queue" | "apps" | "faq";
 
-const TAB_LABELS: Record<Tab, string> = { setup: "Setup", queue: "Queue", apps: "Connected apps", faq: "FAQ" };
+const TAB_LABELS: Record<Tab, string> = { setup: "Setup", queue: "Queue", apps: "Connected Apps", faq: "FAQ" };
 
 type AppleIdHint = { email: string | null; viaApple: boolean };
 
@@ -383,7 +383,7 @@ export default function Dashboard({
 
         {tab === "apps" && (
           <>
-            <h1>Connected apps</h1>
+            <h1>Connected Apps</h1>
             <p className="lede">Apps you&rsquo;ve allowed to use your Apple calendars, reminders and notes.</p>
             {status.connections.length === 0 ? (
               <p className="muted">No apps connected yet. Add the connector in Claude from the Setup tab.</p>
