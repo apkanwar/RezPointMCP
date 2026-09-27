@@ -370,3 +370,12 @@ code { background: var(--code); border-radius: 6px; padding: 1px 5px; font: 13px
   .site-header nav .btn { padding: 7px 9px; }
   .site-header nav .nav-link { padding: 6px 5px; }
 }
+
+/* Dark theme: light chips for the MCP tag and dashboard tabs. */
+@media (prefers-color-scheme: dark) {
+  .brand-tag { background: #e3f2ff; color: #0077d6; }
+  .dash-nav button { background: #e9eef7; color: #3a4a6b; }
+  .dash-nav button:hover { background: #ffffff; color: #0077d6; }
+  .dash-nav button[aria-selected="true"] { background: #ffffff; color: #0077d6; box-shadow: 0 0 0 2px rgba(46, 168, 255, 0.55); }
+  .dash-nav .count { background: #d6ebff; color: #0077d6; }
+}
