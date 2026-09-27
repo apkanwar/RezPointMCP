@@ -27,6 +27,7 @@
   --tone-blue: #eff6ff;
   --tone-teal: #e6fffb;
   --tone-violet: #f3e8ff;
+  --pill-bg: #e9edf4;
   --font-head: "Rubik", system-ui, sans-serif;
   --font-body: "Montserrat", system-ui, sans-serif;
   --font-script: "Courgette", cursive;
@@ -61,6 +62,7 @@
     --tone-blue: rgba(46, 168, 255, 0.14);
     --tone-teal: rgba(45, 212, 191, 0.14);
     --tone-violet: rgba(169, 139, 230, 0.16);
+    --pill-bg: rgba(233, 238, 247, 0.1);
     color-scheme: dark;
   }
 }
@@ -162,7 +164,7 @@ input { width: 100%; padding: 11px 13px; border-radius: 12px; border: 1.5px soli
 input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px rgba(0, 153, 255, 0.15); }
 .auth-card h2 { margin-bottom: 4px; }
 
-.pill { display: inline-block; font: 600 12px/1.5 var(--font-head); padding: 3px 10px; border-radius: 999px; background: var(--code); color: var(--muted); white-space: nowrap; }
+.pill { display: inline-block; font: 600 12px/1.5 var(--font-head); padding: 3px 10px; border-radius: 999px; background: var(--pill-bg); color: var(--muted); white-space: nowrap; }
 .pill-ok { background: var(--ok-bg); color: var(--ok); }
 .pill-warn { background: var(--warn-bg); color: var(--warn); }
 .pill-accent { background: var(--accent-soft); color: var(--accent); }
