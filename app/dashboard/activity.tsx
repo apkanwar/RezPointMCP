@@ -16,7 +16,6 @@ type Item = {
 type Usage = { used: number; change_limit: number; plan: "free" | "pro"; resets_on: string };
 
 const APP_LABEL = { calendar: "Calendar", reminders: "Reminders", notes: "Notes", contacts: "Contacts" } as const;
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 function when(iso: string) {
   const d = new Date(iso);
@@ -27,10 +26,6 @@ function when(iso: string) {
   return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 }
 
-function resets(date: string) {
-  const [, m, d] = date.split("-").map(Number);
-  return `${MONTHS[m - 1]} ${d}`;
-}
 
 export default function ActivityPanel({ pro }: { pro: boolean }) {
   const [items, setItems] = useState<Item[] | null>(null);
@@ -79,24 +74,15 @@ export default function ActivityPanel({ pro }: { pro: boolean }) {
         <h1>Activity</h1>
         <span className={pro ? "pill pill-accent" : "pill"}>{pro ? "Last 30 days" : "Last 7 days"}</span>
       </div>
-      <p className="lede">Everything Claude changed through RezPoint, newest first.</p>
 
-      {usage &&
-        usage.plan !== "pro" &&
-        (nearLimit ? (
-          <p className="notice" style={{ marginBottom: 16 }}>
-            You&rsquo;ve used {usage.used} of {usage.change_limit} free changes this month (resets {resets(usage.resets_on)}).
-            Lookups stay free.{" "}
-            <button type="button" className="link-button" onClick={openProModal}>
-              Pro has no limit
-            </button>
-            .
-          </p>
-        ) : (
-          <p className="muted small usage-line">
-            {`${usage.used} of ${usage.change_limit} free changes this month · resets ${resets(usage.resets_on)}`}
-          </p>
-        ))}
+      {usage && usage.plan !== "pro" && (
+        <p className={nearLimit ? "usage-line near-limit" : "usage-line"}>
+          {usage.used} of {usage.change_limit} changes this month ·{" "}
+          <button type="button" className="link-button" onClick={openProModal}>
+            Unlimited on Pro
+          </button>
+        </p>
+      )}
 
       {message && (
         <p className={message.ok ? "notice ok-notice" : "error"} role={message.ok ? "status" : "alert"} style={{ marginBottom: 16 }}>
@@ -107,9 +93,7 @@ export default function ActivityPanel({ pro }: { pro: boolean }) {
       {items === null ? (
         <p className="muted">Loading…</p>
       ) : items.length === 0 ? (
-        <p className="muted">
-          No changes yet. When Claude adds an event, reminder, note or contact for you, it shows up here.
-        </p>
+        <p className="muted">No changes yet.</p>
       ) : (
         <ul className="list activity-list">
           {items.map((it) => (
@@ -144,7 +128,6 @@ export default function ActivityPanel({ pro }: { pro: boolean }) {
           ))}
         </ul>
       )}
-      {!pro && items && items.length > 0 && <p className="hint">Pro keeps 30 days of history and can undo calendar changes.</p>}
     </>
   );
 }

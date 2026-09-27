@@ -6,7 +6,6 @@ export default function Faq({ connectorUrl }: { connectorUrl: string }) {
   return (
     <section className="faq">
       <h1>FAQ</h1>
-      <p className="lede">Quick answers to common questions.</p>
 
       <details>
         <summary>Does it work on my iPhone and iPad?</summary>

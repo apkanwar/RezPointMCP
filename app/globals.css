@@ -393,7 +393,8 @@ code { background: var(--code); border-radius: 6px; padding: 1px 5px; font: 13px
 .interval-toggle .save { font-size: 11px; color: var(--ok); background: var(--ok-bg); border-radius: 999px; padding: 3px 6px; }
 
 /* activity + notices */
-.usage-line { margin: -4px 0 16px; }
+.usage-line { margin: -4px 0 16px; font-size: 13px; color: var(--muted); }
+.usage-line.near-limit { color: var(--warn); }
 .activity-list .undone strong { text-decoration: line-through; opacity: .6; }
 .btn-undo-pro { gap: 6px; white-space: nowrap; }
 .pro-badge { display: inline-grid; place-items: center; width: 18px; height: 18px; font-size: 11px; line-height: 1; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-radius: 50%; }
