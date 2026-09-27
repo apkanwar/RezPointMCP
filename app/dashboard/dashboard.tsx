@@ -4,10 +4,19 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import CopyField from "@/components/copy-field";
 import { apiFetch, clerkSignedOut } from "@/lib/api-fetch";
+import { type DashboardTab, TAB_TITLES } from "@/lib/dashboard-tabs";
+import { openProModal } from "@/lib/pro-modal";
+import ActivityPanel from "./activity";
 import Faq from "./faq";
 import type { Overview, QueueItem } from "@/lib/session";
 
-type Status = Overview & { agent_online: boolean; queue: QueueItem[] };
+type Status = Overview & {
+  agent_online: boolean;
+  queue: QueueItem[];
+  recent_expired?: { expired: number; latest: string | null };
+};
+
+const EXPIRED_DISMISS_KEY = "rezpoint:expired-dismissed";
 
 function ago(iso: string | null) {
   if (!iso) return "never";
@@ -34,9 +43,8 @@ async function call(url: string, method: string) {
   return body;
 }
 
-export type Tab = "setup" | "queue" | "apps" | "faq";
-
-const TAB_LABELS: Record<Tab, string> = { setup: "Setup", queue: "Queue", apps: "Connected Apps", faq: "FAQ" };
+export type Tab = DashboardTab;
+const TAB_LABELS = TAB_TITLES;
 
 type AppleIdHint = { email: string | null; viaApple: boolean };
 
@@ -60,6 +68,15 @@ export default function Dashboard({
   const [personalUrl, setPersonalUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Remembered per browser: which expiry notice the user already closed.
+  const [dismissedExpiry, setDismissedExpiry] = useState<string | null>(null);
+  useEffect(() => {
+    try {
+      setDismissedExpiry(localStorage.getItem(EXPIRED_DISMISS_KEY));
+    } catch {
+      // storage unavailable; the notice just shows again
+    }
+  }, []);
 
   // Poll so the checklist ticks itself off as the user completes steps.
   useEffect(() => {
@@ -149,7 +166,6 @@ export default function Dashboard({
         {tab === "setup" && (
           <>
             <h1>Setup RezPoint&rsquo;s Custom MCP</h1>
-            <p className="lede">Three steps, done once. Then it works in Claude on every device.</p>
 
             <ol className="steps">
               <li className={appleDone ? "step done" : "step"}>
@@ -159,21 +175,16 @@ export default function Dashboard({
                     <h2>Connect your Apple account</h2>
                     {appleDone && <span className="pill pill-ok">Connected</span>}
                   </div>
-                  <p className="muted">
-                    Choose one or both. Once connected, Claude can use it from your Mac, PC, iPhone, iPad or the web.
-                  </p>
-
                   <div className="option">
                     <div className="option-head">
                       <h3>iCloud Calendar</h3>
-                      <span className="pill pill-accent">Recommended · no Mac needed</span>
+                      <span className="pill pill-accent">No Mac needed</span>
                       {icloudDone && <span className="pill pill-ok">Connected</span>}
                     </div>
                     {icloudDone ? (
                       <div className="row-between">
                         <p className="muted">
-                          Connected as <strong>{status.icloud_apple_id}</strong>. Claude can read and change your
-                          calendars from anywhere.
+                          Connected as <strong>{status.icloud_apple_id}</strong>.
                         </p>
                         <button
                           type="button"
@@ -208,17 +219,13 @@ export default function Dashboard({
                   <div className="option">
                     <div className="option-head">
                       <h3>Mac helper</h3>
-                      <span className="pill">Optional · adds Reminders &amp; Notes</span>
+                      <span className="pill">Reminders &amp; Notes</span>
                       {macDone ? (
                         <span className="pill pill-ok">Mac connected</span>
                       ) : macInstalled ? (
                         <span className="pill pill-warn">Offline · last seen {ago(status.agent_last_seen)}</span>
                       ) : null}
                     </div>
-                    <p className="muted">
-                      Apple doesn&rsquo;t offer an online way in to Reminders or Notes, so a small helper on a Mac
-                      signed in to your iCloud does it. It also handles Calendar if you skip iCloud above.
-                    </p>
                     {macDone && info && (
                       <p className="muted small">
                         {info.computer ?? "Your Mac"}
@@ -300,7 +307,6 @@ export default function Dashboard({
                       Click <strong>Add</strong>, then <strong>Connect</strong>, and approve with this account.
                     </li>
                   </ol>
-                  <p className="hint">You only add it once. It then shows up in Claude on your iPhone and iPad too.</p>
                 </div>
               </li>
 
@@ -308,20 +314,13 @@ export default function Dashboard({
                 <div className="step-num">3</div>
                 <div className="step-body">
                   <h2>Try it</h2>
-                  <p>In a new Claude chat with the RezPointMCP connector switched on, ask:</p>
+                  <p>Ask Claude:</p>
                   <ul className="examples">
                     <li>&ldquo;What&rsquo;s on my calendar this week?&rdquo;</li>
                     <li>&ldquo;Move my dentist appointment to Thursday at 4pm.&rdquo;</li>
                     {macInstalled && <li>&ldquo;Remind me to call the bank tomorrow at 10am.&rdquo;</li>}
                     {macInstalled && <li>&ldquo;Add a note called Groceries with milk, eggs and coffee.&rdquo;</li>}
                   </ul>
-                  <p className="hint">
-                    Stuck?{" "}
-                    <button type="button" className="link-button" onClick={() => selectTab("faq")}>
-                      See the FAQ
-                    </button>
-                    .
-                  </p>
                 </div>
               </li>
             </ol>
@@ -332,20 +331,43 @@ export default function Dashboard({
           <>
             <div className="panel-head">
               <h1>Waiting for your Mac</h1>
-              <span className={pro ? "pill pill-accent" : "pill"}>
-                {pro ? "Pro · waits until your Mac is back" : "Free · waits up to 24 hours"}
-              </span>
+              {!pro && <span className="pill">Free · waits up to 24 hours</span>}
             </div>
+            {!pro &&
+              !!status.recent_expired?.expired &&
+              status.recent_expired.latest !== dismissedExpiry && (
+                <div className="notice dismissible" role="status">
+                  <span>
+                    {status.recent_expired.expired === 1
+                      ? "1 change expired in the last day because your Mac stayed offline."
+                      : `${status.recent_expired.expired} changes expired in the last day because your Mac stayed offline.`}{" "}
+                    <button type="button" className="link-button" onClick={openProModal}>
+                      Pro keeps them waiting
+                    </button>
+                    .
+                  </span>
+                  <button
+                    type="button"
+                    className="notice-close"
+                    aria-label="Dismiss"
+                    onClick={() => {
+                      const latest = status.recent_expired?.latest ?? "";
+                      setDismissedExpiry(latest);
+                      try {
+                        localStorage.setItem(EXPIRED_DISMISS_KEY, latest);
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
             {status.queue.length === 0 ? (
-              <p className="muted">
-                Nothing waiting. When your Mac is off, new Reminders and Notes changes appear here until it&rsquo;s back.
-              </p>
+              <p className="muted">Nothing waiting.</p>
             ) : (
               <>
-                <p className="muted">
-                  These changes run as soon as your Mac is online. To change one, just ask Claude, for example
-                  &ldquo;make that 6am reminder 7am&rdquo;, and it edits the waiting change instead of adding another.
-                </p>
                 <ul className="list">
                   {status.queue.map((q) => (
                     <li key={q.id} className="list-row">
@@ -375,18 +397,16 @@ export default function Dashboard({
                 </ul>
               </>
             )}
-            {!pro && (
-              <p className="hint">Want changes to wait longer than 24 hours? Use Upgrade to Pro at the top of the page.</p>
-            )}
           </>
         )}
+
+        {tab === "activity" && <ActivityPanel pro={pro} />}
 
         {tab === "apps" && (
           <>
             <h1>Connected Apps</h1>
-            <p className="lede">Apps you&rsquo;ve allowed to use your Apple calendars, reminders and notes.</p>
             {status.connections.length === 0 ? (
-              <p className="muted">No apps connected yet. Add the connector in Claude from the Setup tab.</p>
+              <p className="muted">No apps connected yet.</p>
             ) : (
               <ul className="list">
                 {status.connections.map((c) => (
@@ -417,10 +437,7 @@ export default function Dashboard({
 
             <details className="advanced">
               <summary>Advanced: use with other MCP apps</summary>
-              <p className="muted">
-                For MCP clients that can&rsquo;t sign in with OAuth, you can create a private connector URL. Anyone with
-                this URL can use your connector, so keep it secret.
-              </p>
+              <p className="muted">A private connector URL for apps without sign-in. Keep it secret.</p>
               {personalUrl && <CopyField value={personalUrl} multiline />}
               <div className="actions">
                 <button
@@ -506,12 +523,10 @@ function ICloudForm({
     <form onSubmit={submit}>
       {hint.viaApple && (
         <p className="notice ok-notice">
-          {hint.email
-            ? "You signed in with Apple, so your Apple ID is filled in below. Apple still needs an app-specific password before anyone can reach your calendars."
-            : "You signed in with Apple. Apple still needs an app-specific password before anyone can reach your calendars."}
+          {hint.email ? "Your Apple ID is filled in. Just add an app-specific password." : "Just add your Apple ID and an app-specific password."}
         </p>
       )}
-      <p>For your security, Apple requires an <strong>app-specific password</strong> (not your normal password):</p>
+      <p>Create an <strong>app-specific password</strong>:</p>
       <ol className="substeps">
         <li>
           Go to{" "}
@@ -562,10 +577,6 @@ function ICloudForm({
       <button type="submit" className="btn btn-primary" disabled={busy} style={{ marginTop: 14 }}>
         {busy ? "Checking with iCloud…" : "Connect iCloud Calendar"}
       </button>
-      <p className="hint">
-        We check it with iCloud, then store it encrypted. It only works for calendars, contacts and mail (never your
-        Apple ID itself), and you can revoke it anytime at account.apple.com.
-      </p>
     </form>
   );
 }
@@ -614,7 +625,7 @@ function TimeZoneRow({
   return (
     <div className="tz-row">
       <span className="muted small">
-        Time zone for &ldquo;tomorrow at 3pm&rdquo;: <strong>{effective ?? "not set"}</strong>
+        Time zone: <strong>{effective ?? "not set"}</strong>
       </span>
       {!editing ? (
         <>

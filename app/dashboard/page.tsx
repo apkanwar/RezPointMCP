@@ -5,12 +5,12 @@ import { originFromHeaders } from "@/lib/http";
 import { MCP_PATH } from "@/lib/oauth";
 import { accountQueue } from "@/lib/account-queue";
 import { agentOnline, currentAccount, sessionToken, signInUrl } from "@/lib/session";
-import Dashboard, { type Tab } from "./dashboard";
+import { DEFAULT_TAB_KEY, isDashboardTab } from "@/lib/dashboard-tabs";
+import Dashboard from "./dashboard";
 
 export const metadata = { title: "Dashboard" };
 export const dynamic = "force-dynamic";
 
-const TABS: Tab[] = ["setup", "queue", "apps", "faq"];
 const APPLE_MAIL = /@(icloud|me|mac)\.com$/i;
 
 type Props = { searchParams: Promise<{ upgraded?: string; tab?: string }> };
@@ -20,8 +20,7 @@ type Props = { searchParams: Promise<{ upgraded?: string; tab?: string }> };
  * the Apple ID email (unless the person chose Hide My Email); an iCloud address
  * is almost always an Apple ID too.
  */
-async function appleIdHint(accountEmail: string) {
-  const user = await currentUser().catch(() => null);
+async function appleIdHint(user: Awaited<ReturnType<typeof currentUser>>, accountEmail: string) {
   const apple = user?.externalAccounts.find((a) => a.provider.includes("apple"));
   const appleEmail = apple?.emailAddress;
   if (appleEmail && !appleEmail.endsWith("privaterelay.appleid.com")) return { email: appleEmail, viaApple: true };
@@ -37,14 +36,17 @@ export default async function DashboardPage({ searchParams }: Props) {
   const overview = state.overview;
   const origin = originFromHeaders(await headers());
   const queue = await accountQueue((await sessionToken())!);
-  const tab = TABS.includes(params.tab as Tab) ? (params.tab as Tab) : "setup";
+  const user = await currentUser().catch(() => null);
+  // ?tab= wins; otherwise the user's chosen default page (Settings), else Setup.
+  const saved = user?.unsafeMetadata?.[DEFAULT_TAB_KEY];
+  const tab = isDashboardTab(params.tab) ? params.tab : isDashboardTab(saved) ? saved : "setup";
 
   return (
     <Dashboard
       initial={{ ...overview, agent_online: agentOnline(overview), queue }}
       initialTab={tab}
       connectorUrl={`${origin}${MCP_PATH}`}
-      appleId={await appleIdHint(overview.email)}
+      appleId={await appleIdHint(user, overview.email)}
       justUpgraded={params.upgraded === "1"}
     />
   );

@@ -11,6 +11,7 @@ A remote [Model Context Protocol](https://modelcontextprotocol.io) server that l
 Add the connector once and it follows your Claude account: claude.ai in any browser, the Mac and Windows apps, and the iPhone and iPad apps.
 
 - **Calendar** connects **directly to iCloud** over CalDAV using an app-specific password, so no Mac is needed.
+- **Contacts** use the same app-specific password over CardDAV (`contacts.icloud.com`). Contacts are looked up when Claude asks and never stored. They're used to find guests' email addresses for invitations.
 - **Reminders and Notes** have no public iCloud API, since Apple syncs them over private CloudKit. They go through the optional **Mac helper** described below. iCloud then syncs the changes to your iPhone and iPad.
 
 ## How it works
@@ -29,6 +30,24 @@ Claude ──MCP──▶ Vercel (Next.js, /api/mcp/<token>) ──▶ Supabase 
 4. The server returns the result to Claude. If the Mac is asleep, the command stays queued for 10 minutes, and Claude can check on it with `check_command`.
 
 Your calendar, reminder and note data stays on your Mac. The queue holds only the parameters and results of each command, and they are deleted after 7 days.
+
+## Free and Pro
+
+| | Free | Pro |
+| --- | --- | --- |
+| Changes per month (creates, edits, deletes; lookups don't count) | 200 | Unlimited |
+| Mac queue | waits 24 hours | waits until the Mac is back |
+| Activity history | 7 days | 30 days |
+| Undo (iCloud Calendar changes) | – | ✓ |
+| Contacts, invitations, find a free time | ✓ | ✓ |
+| Price | Free | `PRO_PRICE_LABEL` monthly or `PRO_ANNUAL_PRICE_LABEL` yearly |
+
+- **Monthly allowance:** `usage_consume` counts each change in the database (per UTC month) before it runs. Free accounts get a friendly error past 200, which says when it resets.
+- **Activity log:** iCloud changes are recorded by the server, along with the data needed to undo them. Mac changes are recorded by a trigger when the helper reports success. Rows older than 30 days are deleted.
+- **Undo:**
+  - Covers iCloud Calendar create, update and delete: the event is removed, restored from the saved copy, or re-created.
+  - Mac changes are listed but can't be undone.
+  - Available from the dashboard's Activity tab, or by saying "undo that" to Claude.
 
 ## Queue and plans (Mac helper)
 
@@ -64,7 +83,9 @@ Pro is sold through Stripe. **Production uses the live "MCP" account**. Preview 
 | `PRO_PRICE_LABEL` | optional, defaults to `US$4.99/month` |
 | `STRIPE_SECRET_KEY` | optional: restricted key with *Checkout Sessions: Write*, enables in-page checkout |
 | `STRIPE_PUBLISHABLE_KEY` | optional: publishable key of the same account |
-| `STRIPE_PRO_PRICE_ID` | Pro price for in-page checkout |
+| `STRIPE_PRO_PRICE_ID` | Pro monthly price for in-page checkout |
+| `STRIPE_PRO_ANNUAL_PRICE_ID` | optional: Pro yearly price; shows the Monthly/Yearly switch |
+| `PRO_ANNUAL_PRICE_LABEL` | optional, defaults to `US$49/year` |
 
 To test a purchase, use a preview deployment and card `4242 4242 4242 4242` with any future expiry date and any CVC. The Stripe env vars are scoped per Vercel environment: live values on Production, test values on Preview and Development.
 
@@ -79,9 +100,11 @@ from public.users u where u.id = a.user_id and lower(u.email) = lower('person@ex
 
 | App | Tools |
 | --- | --- |
-| Status | `apple_status` (what's connected, whether the Mac is online, the time zone and local time, and the queue size), `check_command` |
+| Status | `apple_status` (what's connected, whether the Mac is online, the time zone and local time, the plan and the queue size), `check_command` |
+| Activity | `activity_recent`, `undo_change` (Pro) |
 | Queue | `queue_list`, `queue_update`, `queue_cancel` |
-| Calendar | `calendar_list_calendars`, `calendar_list_events`, `calendar_create_event`, `calendar_update_event`, `calendar_delete_event` |
+| Calendar | `calendar_list_calendars`, `calendar_list_events`, `calendar_create_event`, `calendar_update_event` (both take `attendees`: emails or contact names; iCloud sends the invitations), `calendar_delete_event`, `calendar_find_free_time` |
+| Contacts (iCloud) | `contacts_search`, `contacts_create`, `contacts_update` |
 | Reminders | `reminders_list_lists`, `reminders_list`, `reminders_create`, `reminders_update` (including complete or move), `reminders_delete` |
 | Notes | `notes_list_folders`, `notes_search`, `notes_get`, `notes_create`, `notes_update` (replace, append or move), `notes_delete` |
 

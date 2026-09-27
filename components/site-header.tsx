@@ -1,7 +1,8 @@
-import { Show, UserButton } from "@clerk/nextjs";
+import { Show } from "@clerk/nextjs";
 import Link from "next/link";
 import { currentOverview } from "@/lib/session";
 import { planInfo } from "@/lib/stripe";
+import AccountMenu from "./account-menu";
 import DashboardLink from "./dashboard-link";
 import PlanButton from "./plan-button";
 
@@ -39,7 +40,7 @@ export default async function SiteHeader() {
           >
             {plan && <PlanButton info={plan} />}
             <DashboardLink />
-            <UserButton />
+            <AccountMenu plan={plan} />
           </Show>
         </nav>
       </div>

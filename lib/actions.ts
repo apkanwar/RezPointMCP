@@ -14,6 +14,12 @@ const dateOnlyOrTime = z
   .string()
   .describe("ISO 8601 date (2026-10-02) or date-time (2026-10-02T09:00:00), in the user's time zone unless an offset is given.");
 const priority = z.enum(["none", "low", "medium", "high"]);
+const attendees = z
+  .array(z.string().min(1))
+  .optional()
+  .describe(
+    "Guests to invite: email addresses or contact names (looked up in the user's iCloud contacts). iCloud emails them an invitation. On update this replaces the guest list; pass [] to remove all guests. Needs iCloud Calendar.",
+  );
 
 export const schemas = {
   calendar: {
@@ -35,6 +41,7 @@ export const schemas = {
       notes: z.string().optional(),
       url: z.string().optional(),
       alert_minutes_before: z.number().int().min(0).optional().describe("Add a notification this many minutes before the start."),
+      attendees,
     }),
     update_event: z.object({
       id: z.string().describe("Event id from calendar_list_events."),
@@ -46,6 +53,7 @@ export const schemas = {
       location: z.string().optional(),
       notes: z.string().optional(),
       url: z.string().optional(),
+      attendees,
     }),
     delete_event: z.object({ id: z.string(), calendar: z.string().optional() }),
   },
@@ -151,9 +159,10 @@ const opt = (label: string, v: unknown) => (v === undefined || v === null || v =
 
 function changes(p: P, skip: string[] = ["id", "calendar"]) {
   const parts = Object.entries(p)
-    .filter(([k]) => !skip.includes(k))
+    .filter(([k]) => !skip.includes(k) && !k.startsWith("_"))
     .map(([k, v]) => {
       if (v === null) return `clear ${k.replace("_", " ")}`;
+      if (Array.isArray(v)) return v.length ? `${k} → ${v.join(", ")}` : `no ${k}`;
       if (TIME_FIELDS.has(k)) return `${k.replace("_", " ")} → ${prettyWhen(v)}`;
       if (typeof v === "string") return `${k} → ${q(v.length > 60 ? `${v.slice(0, 57)}…` : v)}`;
       return `${k} → ${v}`;
@@ -161,8 +170,11 @@ function changes(p: P, skip: string[] = ["id", "calendar"]) {
   return parts.length ? parts.join(", ") : "no changes";
 }
 
-/** One-line, human-readable description of a queued Mac command. */
-export function summarize(app: App, action: string, p: P): string {
+const guests = (p: P) =>
+  Array.isArray(p.attendees) && p.attendees.length ? `, inviting ${p.attendees.join(", ")}` : "";
+
+/** One-line, human-readable description of a queued Mac command or a logged change. */
+export function summarize(app: App | "contacts", action: string, p: P): string {
   switch (`${app}.${action}`) {
     case "reminders.create_reminder":
       return `Add reminder ${q(p.title)}${p.due ? ` due ${prettyWhen(p.due)}` : ""}${opt("in list", p.list)}${p.priority && p.priority !== "none" ? `, ${p.priority} priority` : ""}`;
@@ -179,11 +191,15 @@ export function summarize(app: App, action: string, p: P): string {
     case "notes.delete_note":
       return "Delete a note";
     case "calendar.create_event":
-      return `Add event ${q(p.title)} on ${prettyWhen(p.start)}${opt("in", p.calendar)}`;
+      return `Add event ${q(p.title)} on ${prettyWhen(p.start)}${opt("in", p.calendar)}${guests(p)}`;
     case "calendar.update_event":
-      return `Change an event: ${changes(p)}`;
+      return p._title ? `Change ${q(p._title)}: ${changes(p)}` : `Change an event: ${changes(p)}`;
     case "calendar.delete_event":
-      return "Delete an event";
+      return p._title ? `Delete event ${q(p._title)}` : "Delete an event";
+    case "contacts.create":
+      return `Add contact ${q(p._title ?? [p.first_name, p.last_name].filter(Boolean).join(" "))}`;
+    case "contacts.update":
+      return p._title ? `Update contact ${q(p._title)}: ${changes(p)}` : `Update a contact: ${changes(p)}`;
     default:
       return `${app}.${action} ${JSON.stringify(p)}`;
   }

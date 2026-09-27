@@ -4,10 +4,12 @@ import { EmbeddedCheckout, EmbeddedCheckoutProvider } from "@stripe/react-stripe
 import { loadStripe, type Stripe } from "@stripe/stripe-js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api-fetch";
+import { OPEN_PRO_EVENT } from "@/lib/pro-modal";
 
 export type PlanInfo = {
   plan: "free" | "pro";
   priceLabel: string;
+  annualPriceLabel: string | null;
   publishableKey: string | null;
   paymentLinkUrl: string | null;
   portalUrl: string | null;
@@ -17,11 +19,18 @@ export type PlanInfo = {
 };
 
 const BENEFITS = [
-  "Waiting Reminders and Notes changes never expire (Free keeps them 24 hours)",
-  "Queue as much as you like while your Mac is off, even for weeks",
-  "Edit or cancel waiting changes anytime, right from Claude",
+  "Unlimited changes every month (Free includes 200)",
+  "Changes wait for your Mac as long as it takes (Free keeps them 24 hours)",
+  "Undo calendar changes, from the dashboard or just by asking Claude",
+  "30 days of activity history (Free shows 7)",
   "Cancel anytime from the billing portal",
 ];
+
+/** "US$49/year" -> ["US$49", "year"] */
+function splitPrice(label: string) {
+  const [amount, per] = label.split("/");
+  return [amount, per ?? "month"] as const;
+}
 
 let stripePromise: Promise<Stripe | null> | null = null;
 
@@ -29,8 +38,17 @@ export default function PlanButton({ info }: { info: PlanInfo }) {
   const [open, setOpen] = useState(false);
   const [checkout, setCheckout] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [yearly, setYearly] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const pro = info.plan === "pro";
+  const interval = yearly && info.annualPriceLabel ? "year" : "month";
+  const [amount, per] = splitPrice(interval === "year" ? info.annualPriceLabel! : info.priceLabel);
+
+  useEffect(() => {
+    const openModal = () => setOpen(true);
+    window.addEventListener(OPEN_PRO_EVENT, openModal);
+    return () => window.removeEventListener(OPEN_PRO_EVENT, openModal);
+  }, []);
 
   useEffect(() => {
     const d = dialog.current;
@@ -40,7 +58,11 @@ export default function PlanButton({ info }: { info: PlanInfo }) {
   }, [open]);
 
   const fetchClientSecret = useCallback(async () => {
-    const res = await apiFetch("/api/stripe/checkout", { method: "POST" });
+    const res = await apiFetch("/api/stripe/checkout", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ interval }),
+    });
     const body = await res.json().catch(() => ({}));
     if (!res.ok || !body.client_secret) {
       const message = body.error ?? "Couldn't start checkout";
@@ -49,7 +71,7 @@ export default function PlanButton({ info }: { info: PlanInfo }) {
       throw new Error(message);
     }
     return body.client_secret as string;
-  }, []);
+  }, [interval]);
 
   function startCheckout() {
     setError(null);
@@ -116,9 +138,19 @@ export default function PlanButton({ info }: { info: PlanInfo }) {
         ) : (
           <>
             <p className="eyebrow">RezPoint Pro</p>
+            {info.annualPriceLabel && (
+              <div className="interval-toggle" role="radiogroup" aria-label="Billing">
+                <button type="button" role="radio" aria-checked={!yearly} onClick={() => setYearly(false)}>
+                  Monthly
+                </button>
+                <button type="button" role="radio" aria-checked={yearly} onClick={() => setYearly(true)}>
+                  Yearly <span className="save">2 months free</span>
+                </button>
+              </div>
+            )}
             <h2>
-              {info.priceLabel.split("/")[0]}
-              <span className="per">/{info.priceLabel.split("/")[1] ?? "month"}</span>
+              {amount}
+              <span className="per">/{per}</span>
             </h2>
             <ul className="checklist">
               {BENEFITS.map((b) => (

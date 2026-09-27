@@ -8,12 +8,13 @@ export function GET(req: Request) {
   return withSession(
     req,
     async (session) => {
-      const [rows, queue] = await Promise.all([
+      const [rows, queue, expired] = await Promise.all([
         srpc<Overview[]>("account_overview", { p_session: session }),
         accountQueue(session),
+        srpc<{ expired: number; latest: string | null }[]>("account_recent_expired", { p_session: session }),
       ]);
       const o = rows[0];
-      return json({ ...o, agent_online: agentOnline(o), queue });
+      return json({ ...o, agent_online: agentOnline(o), queue, recent_expired: expired[0] ?? { expired: 0, latest: null } });
     },
     false,
   );

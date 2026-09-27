@@ -44,7 +44,14 @@ export default function TermsPage() {
 
         <h2>Plans and Billing</h2>
         <ul>
-          <li>The Free plan is provided as is. The Pro plan is a monthly subscription billed through Stripe.</li>
+          <li>
+            The Free plan is provided as is and includes 200 changes a month (looking things up doesn&rsquo;t count). The
+            allowance resets on the 1st of each month (UTC).
+          </li>
+          <li>
+            Pro is a subscription billed monthly or yearly through Stripe. You can switch between monthly and yearly in
+            the customer portal; Stripe adjusts the charge for the time left.
+          </li>
           <li>
             You can cancel at any time from the customer portal linked on your dashboard. Pro stays active until the end of
             the billing period you&rsquo;ve paid for, and isn&rsquo;t refunded for partial periods unless the law requires it.

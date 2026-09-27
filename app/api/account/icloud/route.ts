@@ -1,14 +1,15 @@
 import { encrypt } from "@/lib/crypto";
 import { appError, srpc } from "@/lib/db";
 import { ICloudAuthError, verifyICloud } from "@/lib/icloud";
+import { checkContacts } from "@/lib/icloud-contacts";
 import { clientIp, json } from "@/lib/http";
 import { withSession } from "@/lib/account-route";
 import { isValidTimeZone } from "@/lib/tz";
 
 export const maxDuration = 30;
 
-// Connect iCloud Calendar: verify the app-specific password against iCloud
-// CalDAV, then store it encrypted.
+// Connect iCloud: verify the app-specific password against iCloud CalDAV
+// (and check CardDAV for Contacts), then store it encrypted.
 export function POST(req: Request) {
   return withSession(req, async (session) => {
     const body = (await req.json().catch(() => ({}))) as { apple_id?: unknown; password?: unknown; time_zone?: unknown };
@@ -32,8 +33,9 @@ export function POST(req: Request) {
     }
 
     let calendars: string[];
+    let contacts = false;
     try {
-      calendars = await verifyICloud({ appleId, password });
+      [calendars, contacts] = await Promise.all([verifyICloud({ appleId, password }), checkContacts({ appleId, password })]);
     } catch (err) {
       if (err instanceof ICloudAuthError) return json({ error: err.message }, { status: 400 });
       return json({ error: `Couldn't reach iCloud: ${(err as Error).message}` }, { status: 502 });
@@ -45,7 +47,7 @@ export function POST(req: Request) {
         if (appError(err) !== "invalid_time_zone") throw err;
       });
     }
-    return json({ ok: true, calendars });
+    return json({ ok: true, calendars, contacts });
   });
 }
 
