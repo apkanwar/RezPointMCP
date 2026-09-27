@@ -77,7 +77,7 @@ export default function PlanButton({ info }: { info: PlanInfo }) {
         </button>
       )}
 
-      <dialog ref={dialog} className={checkout ? "modal modal-wide" : "modal"} onClose={close} onCancel={close}>
+      <dialog ref={dialog} className={checkout ? "modal modal-wide theme-light" : "modal theme-light"} onClose={close} onCancel={close}>
         <button type="button" className="modal-close" aria-label="Close" onClick={close}>
           ×
         </button>

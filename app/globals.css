@@ -1,4 +1,5 @@
-:root {
+/* .theme-light pins light colours inside a dark page (Pro modal, Stripe checkout). */
+:root, .theme-light {
   --bg: #f5f8ff;
   --fg: #0d1526;
   --body: #3a4a6b;
@@ -75,6 +76,9 @@ html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0;
   min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
   background: var(--bg);
   color: var(--fg);
   font: 15px/1.7 var(--font-body);
@@ -134,7 +138,7 @@ strong { color: var(--fg); }
 .site-header nav .btn { margin-left: 8px; }
 .page { max-width: 880px; margin: 0 auto; padding: 48px 20px 72px; animation: fadeUp .6s var(--ease) both; }
 .page.narrow { max-width: 440px; }
-.site-footer { max-width: 1200px; margin: 0 auto; padding: 24px 20px 40px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+.site-footer { width: 100%; max-width: 1200px; margin: auto auto 0; padding: 24px 20px 40px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
 
 /* text */
 .eyebrow { display: inline-block; color: var(--accent); background: var(--accent-soft); font: 600 12px/1 var(--font-head); letter-spacing: 0.06em; text-transform: uppercase; border-radius: 999px; padding: 7px 12px; margin-bottom: 16px; }
@@ -351,3 +355,8 @@ code { background: var(--code); border-radius: 6px; padding: 1px 5px; font: 13px
 }
 .link-button { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); cursor: pointer; }
 .link-button:hover { text-decoration: underline; }
+
+/* Clerk's widgets and popovers stay light on the dark theme too. */
+.cl-rootBox, .cl-userButtonPopoverCard, .cl-modalContent, .cl-cardBox { color-scheme: light; }
+/* body is a flex column (footer pinned to the bottom); keep centred blocks full width */
+.page, .home, .dash, .policy { width: 100%; }

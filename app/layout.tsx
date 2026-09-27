@@ -28,18 +28,17 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           signInUrl="/sign-in"
           afterSignOutUrl="/"
           appearance={{
-            // CSS variables, so Clerk follows the site's light and dark themes.
+            // Sign-in, sign-up and account screens always use the light theme.
             variables: {
-              colorPrimary: "var(--accent)",
-              colorBackground: "var(--card)",
-              colorForeground: "var(--fg)",
-              colorMutedForeground: "var(--muted)",
-              colorMuted: "var(--surface-2)",
-              colorInput: "var(--surface-2)",
-              colorInputForeground: "var(--fg)",
-              colorNeutral: "var(--fg)",
-              colorBorder: "var(--line-strong)",
-              colorDanger: "var(--danger)",
+              colorPrimary: "#0099ff",
+              colorBackground: "#ffffff",
+              colorForeground: "#0d1526",
+              colorMutedForeground: "#5b6b8c",
+              colorMuted: "#f5f8ff",
+              colorInput: "#ffffff",
+              colorInputForeground: "#0d1526",
+              colorNeutral: "#0d1526",
+              colorBorder: "rgba(0, 20, 80, 0.14)",
               fontFamily: "Montserrat, system-ui, sans-serif",
               borderRadius: "12px",
             },
