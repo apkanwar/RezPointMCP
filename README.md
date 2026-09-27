@@ -4,6 +4,8 @@ A remote [Model Context Protocol](https://modelcontextprotocol.io) server that l
 
 > "Move my dentist appointment to Thursday at 4, remind me the day before to confirm, and add a note with the questions I want to ask."
 
+**Live:** https://mcp.rezpoint.xyz. The connector URL for Claude is `https://mcp.rezpoint.xyz/api/mcp`. Production visits to the old `*.vercel.app` address redirect there; machine endpoints work on both addresses.
+
 ## Platforms
 
 Add the connector once and it follows your Claude account: claude.ai in any browser, the Mac and Windows apps, and the iPhone and iPad apps.
@@ -115,7 +117,7 @@ URL-based client IDs (Client ID Metadata Documents) are also supported. Access t
    insert into private.settings (key, value)
    values ('server_secret_hash', encode(extensions.digest('<SERVER_SECRET>', 'sha256'), 'hex'));
    ```
-2. **Vercel:** import this repo and set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SERVER_SECRET`, `ENCRYPTION_KEY`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` (see `.env.example`). The Clerk keys can come from the Vercel Marketplace integration. Set `PUBLIC_URL` too if the app sits behind a proxy that rewrites the host.
+2. **Vercel:** import this repo and set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SERVER_SECRET`, `ENCRYPTION_KEY`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` (see `.env.example`). The Clerk keys can come from the Vercel Marketplace integration. Set `PUBLIC_URL` to the canonical origin (e.g. `https://mcp.rezpoint.xyz`). It becomes the OAuth issuer and connector URL, and production `*.vercel.app` page visits redirect to it.
 
 ### Security model
 
