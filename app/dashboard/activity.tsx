@@ -82,6 +82,7 @@ export default function ActivityPanel({ pro }: { pro: boolean }) {
       <p className="lede">Everything Claude changed through RezPoint, newest first.</p>
 
       {usage &&
+        usage.plan !== "pro" &&
         (nearLimit ? (
           <p className="notice" style={{ marginBottom: 16 }}>
             You&rsquo;ve used {usage.used} of {usage.change_limit} free changes this month (resets {resets(usage.resets_on)}).
@@ -93,9 +94,7 @@ export default function ActivityPanel({ pro }: { pro: boolean }) {
           </p>
         ) : (
           <p className="muted small usage-line">
-            {usage.plan === "pro"
-              ? `${usage.used} changes this month · unlimited on Pro`
-              : `${usage.used} of ${usage.change_limit} free changes this month · resets ${resets(usage.resets_on)}`}
+            {`${usage.used} of ${usage.change_limit} free changes this month · resets ${resets(usage.resets_on)}`}
           </p>
         ))}
 

@@ -349,9 +349,7 @@ export default function Dashboard({
           <>
             <div className="panel-head">
               <h1>Waiting for your Mac</h1>
-              <span className={pro ? "pill pill-accent" : "pill"}>
-                {pro ? "Pro · waits until your Mac is back" : "Free · waits up to 24 hours"}
-              </span>
+              {!pro && <span className="pill">Free · waits up to 24 hours</span>}
             </div>
             {!pro &&
               !!status.recent_expired?.expired &&

@@ -125,7 +125,7 @@ export function PlanPage({ info }: { info: PlanInfo }) {
             {!usage
               ? "Loading…"
               : usage.plan === "pro"
-                ? `${usage.used} changes so far. No limit on Pro.`
+                ? `${usage.used} changes so far this month.`
                 : `${usage.used} of ${usage.change_limit} free changes used. Resets ${shortDate(usage.resets_on)}. Lookups don't count.`}
           </p>
         </div>
