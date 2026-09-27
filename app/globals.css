@@ -371,11 +371,18 @@ code { background: var(--code); border-radius: 6px; padding: 1px 5px; font: 13px
   .site-header nav .nav-link { padding: 6px 5px; }
 }
 
-/* Dark theme: light chips for the MCP tag and dashboard tabs. */
-@media (prefers-color-scheme: dark) {
-  .brand-tag { background: #e3f2ff; color: #0077d6; }
-  .dash-nav button { background: #e9eef7; color: #3a4a6b; }
-  .dash-nav button:hover { background: #ffffff; color: #0077d6; }
-  .dash-nav button[aria-selected="true"] { background: #ffffff; color: #0077d6; box-shadow: 0 0 0 2px rgba(46, 168, 255, 0.55); }
-  .dash-nav .count { background: #d6ebff; color: #0077d6; }
+/* Dark theme on phones: smoke-white glass chips for the MCP tag and dashboard tabs. */
+@media (prefers-color-scheme: dark) and (max-width: 860px) {
+  .brand-tag,
+  .dash-nav button {
+    background: rgba(240, 244, 250, 0.12);
+    -webkit-backdrop-filter: blur(12px) saturate(140%);
+    backdrop-filter: blur(12px) saturate(140%);
+    color: #e9eef7;
+    border: 0;
+    box-shadow: none;
+  }
+  .dash-nav button:hover { background: rgba(240, 244, 250, 0.18); color: #ffffff; }
+  .dash-nav button[aria-selected="true"] { background: rgba(240, 244, 250, 0.26); color: #ffffff; box-shadow: none; }
+  .dash-nav .count { background: rgba(255, 255, 255, 0.18); color: #ffffff; }
 }
