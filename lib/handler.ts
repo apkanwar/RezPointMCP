@@ -1,12 +1,15 @@
 import { createMcpHandler } from "mcp-handler";
-import { isAuthError, rpc } from "./db";
+import { decrypt } from "./crypto";
+import { isAuthError, srpc } from "./db";
 import { CORS_HEADERS, originOf } from "./http";
 import { resourceMetadataUrl } from "./oauth";
-import { registerAppleTools } from "./tools";
+import { type ToolContext, registerAppleTools } from "./tools";
+import { isValidTimeZone } from "./tz";
 
 const INSTRUCTIONS = `Tools for the user's Apple Calendar, Reminders and Notes, executed on their Mac by a companion agent.
-- Call apple_status first when you need the current date/time or time zone to resolve relative dates.
-- Date-times without an offset are interpreted in the Mac's local time zone.
+- Call apple_status first to see what's connected and to get the current date/time and time zone for relative dates.
+- Date-times without an offset are interpreted in the user's time zone.
+- Calendar works through iCloud from any device; Reminders and Notes need the user's Mac helper.
 - Look up ids with the list/search tools before updating or deleting. Confirm destructive actions with the user.`;
 
 /** 401 that points OAuth clients at our protected resource metadata (RFC 9728). */
@@ -36,20 +39,61 @@ export async function handleMcp(req: Request, token: string | undefined) {
   if (!/^am(oa|cp)_[0-9a-f]{48,64}$/.test(token)) {
     return unauthorized(req, "invalid_token", "Malformed token");
   }
+  let row: McpContextRow | undefined;
   try {
-    await rpc("account_status", { p_mcp_token: token });
+    [row] = await srpc<McpContextRow[]>("mcp_context", { p_mcp_token: token });
   } catch (err) {
     if (isAuthError(err)) return unauthorized(req, "invalid_token", "Token is invalid or expired");
     throw err;
   }
+  if (!row) return unauthorized(req, "invalid_token", "Token is invalid or expired");
+  const ctx = toolContext(row, token, originOf(req));
 
-  const handler = createMcpHandler((server) => registerAppleTools(server, token), {
+  const handler = createMcpHandler((server) => registerAppleTools(server, ctx), {
     serverInfo: { name: "apple-mcp", version: "0.2.0" },
     instructions: INSTRUCTIONS,
   });
   const res = await handler(req);
   for (const [k, v] of Object.entries(CORS_HEADERS)) res.headers.set(k, v);
   return res;
+}
+
+type McpContextRow = {
+  account_id: string;
+  icloud_apple_id: string | null;
+  icloud_secret: string | null;
+  time_zone: string | null;
+  agent_configured: boolean;
+  agent_last_seen: string | null;
+  agent_info: Record<string, unknown> | null;
+};
+
+function toolContext(row: McpContextRow, token: string, origin: string): ToolContext {
+  let icloud: ToolContext["icloud"] = null;
+  let icloudError: string | null = null;
+  if (row.icloud_apple_id && row.icloud_secret) {
+    try {
+      icloud = { appleId: row.icloud_apple_id, password: decrypt(row.icloud_secret) };
+    } catch {
+      icloudError = `The saved iCloud connection can't be read anymore. Ask the user to reconnect iCloud at ${origin}/dashboard.`;
+    }
+  }
+  const macTz = typeof row.agent_info?.timeZone === "string" ? row.agent_info.timeZone : null;
+  const [timeZone, timeZoneSource] =
+    row.time_zone && isValidTimeZone(row.time_zone)
+      ? [row.time_zone, "account" as const]
+      : macTz && isValidTimeZone(macTz)
+        ? [macTz, "mac" as const]
+        : ["UTC", "default" as const];
+  return {
+    token,
+    origin,
+    icloud,
+    icloudError,
+    timeZone,
+    timeZoneSource,
+    agent: { configured: row.agent_configured, lastSeen: row.agent_last_seen, info: row.agent_info },
+  };
 }
 
 export function bearer(req: Request) {

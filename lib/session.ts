@@ -13,6 +13,9 @@ export type Overview = {
   agent_info: { timeZone?: string; computer?: string; macos?: string; version?: string } | null;
   personal_token_configured: boolean;
   connections: Connection[];
+  icloud_apple_id: string | null;
+  icloud_connected_at: string | null;
+  time_zone: string | null;
 };
 
 export async function sessionToken() {

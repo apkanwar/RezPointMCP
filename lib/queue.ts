@@ -13,27 +13,12 @@ export type CommandRow = {
   completed_at: string | null;
 };
 
-export type AccountStatus = {
-  label: string;
-  agent_last_seen: string | null;
-  agent_info: Record<string, unknown> | null;
-  pending_commands: number;
-};
-
 // Vercel functions on this project are allowed 60s; leave headroom.
 const WAIT_MS = 45_000;
-const AGENT_STALE_MS = 2 * 60_000;
 
 export async function getCommand(token: string, id: string) {
   const rows = await rpc<CommandRow[]>("get_command", { p_mcp_token: token, p_command_id: id });
   return rows[0] ?? null;
-}
-
-export async function getStatus(token: string) {
-  const rows = await rpc<AccountStatus[]>("account_status", { p_mcp_token: token });
-  const row = rows[0];
-  const lastSeen = row?.agent_last_seen ? Date.parse(row.agent_last_seen) : 0;
-  return { ...row, agent_online: Date.now() - lastSeen < AGENT_STALE_MS };
 }
 
 /** Queue a command for the user's Mac and wait (bounded) for the agent to finish it. */

@@ -1,15 +1,32 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { type App, getCommand, getStatus, runOnMac } from "./queue";
+import { type CalendarContext, ICloudAuthError, icloudCalendar } from "./icloud";
+import { type App, getCommand, runOnMac } from "./queue";
+import { formatInZone } from "./tz";
 
 const dateTime = z
   .string()
   .describe(
-    "ISO 8601 date-time, e.g. 2026-10-02T15:30:00. Without an offset it is interpreted in the Mac's local time zone (see apple_status).",
+    "ISO 8601 date-time, e.g. 2026-10-02T15:30:00. Without an offset it is interpreted in the user's time zone (see apple_status).",
   );
 const dateOnlyOrTime = z
   .string()
-  .describe("ISO 8601 date (2026-10-02) or date-time (2026-10-02T09:00:00), local to the Mac unless an offset is given.");
+  .describe("ISO 8601 date (2026-10-02) or date-time (2026-10-02T09:00:00), in the user's time zone unless an offset is given.");
+
+/** Everything a tool call needs to know about the account, resolved once per request. */
+export type ToolContext = {
+  token: string;
+  origin: string;
+  icloud: CalendarContext["creds"] | null;
+  icloudError: string | null;
+  timeZone: string;
+  timeZoneSource: "account" | "mac" | "default";
+  agent: { configured: boolean; lastSeen: string | null; info: Record<string, unknown> | null };
+};
+
+const AGENT_ONLINE_MS = 2 * 60_000;
+const agentOnline = (ctx: ToolContext) =>
+  !!ctx.agent.lastSeen && Date.now() - Date.parse(ctx.agent.lastSeen) < AGENT_ONLINE_MS;
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 
@@ -18,27 +35,55 @@ function text(value: unknown, isError = false): ToolResult {
   return { content: [{ type: "text", text: body }], ...(isError ? { isError } : {}) };
 }
 
-function dropUndefined(obj: Record<string, unknown>) {
-  return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined));
+function dropUndefined<T extends Record<string, unknown>>(obj: T): T {
+  return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as T;
 }
 
-async function execute(token: string, app: App, action: string, params: Record<string, unknown>) {
-  const cmd = await runOnMac(token, app, action, dropUndefined(params));
+/** Run on the user's Mac via the helper agent. */
+async function onMac(ctx: ToolContext, app: App, action: string, params: Record<string, unknown>) {
+  if (!ctx.agent.configured) {
+    const what = app === "calendar" ? "Calendar" : app === "reminders" ? "Reminders" : "Notes";
+    const how =
+      app === "calendar"
+        ? "Connect iCloud (works without a Mac) or install the Mac helper"
+        : "Apple doesn't offer a web API for Reminders or Notes, so these need the free Mac helper";
+    return text(`${what} isn't set up yet. ${how}: ${ctx.origin}/dashboard`, true);
+  }
+  const cmd = await runOnMac(ctx.token, app, action, dropUndefined(params));
   switch (cmd.status) {
     case "succeeded":
       return text(cmd.result ?? { ok: true });
     case "failed":
     case "expired":
-      return text(`The Mac agent reported an error: ${cmd.error ?? "unknown error"}`, true);
+      return text(`The Mac helper reported an error: ${cmd.error ?? "unknown error"}`, true);
     default: {
-      const status = await getStatus(token);
-      const hint = status.agent_online
+      const hint = agentOnline(ctx)
         ? "The Mac is online but the command is still running."
-        : "The Mac agent appears to be offline (Mac asleep, logged out, or agent not installed). The command will run if it comes back within 10 minutes, otherwise it expires.";
+        : "The user's Mac appears to be offline (asleep, logged out, or helper not running). The command runs if it comes back within 10 minutes, otherwise it expires.";
+      return text(`Command ${cmd.id} is queued (status: ${cmd.status}). ${hint} Use check_command with this id to get the result.`);
+    }
+  }
+}
+
+type CalendarAction = keyof typeof icloudCalendar;
+
+/** Calendar goes straight to iCloud when connected, otherwise to the Mac helper. */
+async function calendar(ctx: ToolContext, action: CalendarAction, params: Record<string, unknown>) {
+  if (!ctx.icloud) {
+    if (ctx.icloudError && !ctx.agent.configured) return text(ctx.icloudError, true);
+    return onMac(ctx, "calendar", action, params);
+  }
+  try {
+    const fn = icloudCalendar[action] as (c: CalendarContext, p: Record<string, unknown>) => Promise<unknown>;
+    return text(await fn({ creds: ctx.icloud, timeZone: ctx.timeZone }, dropUndefined(params)));
+  } catch (err) {
+    if (err instanceof ICloudAuthError) {
       return text(
-        `Command ${cmd.id} is queued (status: ${cmd.status}). ${hint} Use check_command with this id to get the result.`,
+        `iCloud rejected the saved app-specific password (it may have been revoked). Ask the user to reconnect iCloud at ${ctx.origin}/dashboard.`,
+        true,
       );
     }
+    return text(`iCloud Calendar error: ${(err as Error).message}`, true);
   }
 }
 
@@ -46,40 +91,39 @@ const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: fa
 const write = { readOnlyHint: false, destructiveHint: false, openWorldHint: false } as const;
 const destructive = { readOnlyHint: false, destructiveHint: true, openWorldHint: false } as const;
 
-export function registerAppleTools(server: McpServer, token: string) {
+export function registerAppleTools(server: McpServer, ctx: ToolContext) {
+  const { token } = ctx;
+
   // ---------------------------------------------------------------- system
   server.registerTool(
     "apple_status",
     {
       title: "Apple connector status",
       description:
-        "Check whether the user's Mac agent is online and get the Mac's time zone and current local time. Call this first when you need to resolve relative dates like 'tomorrow at 3pm'.",
+        "See which Apple apps are connected, the user's time zone and current local time. Call this first when you need to resolve relative dates like 'tomorrow at 3pm'.",
       inputSchema: z.object({}),
       annotations: readOnly,
     },
     async () => {
-      const s = await getStatus(token);
-      const tz = typeof s.agent_info?.timeZone === "string" ? (s.agent_info.timeZone as string) : undefined;
-      let localNow: string | undefined;
-      if (tz) {
-        try {
-          localNow = new Intl.DateTimeFormat("en-CA", {
-            timeZone: tz,
-            dateStyle: "full",
-            timeStyle: "long",
-          }).format(new Date());
-        } catch {
-          // unknown zone name; omit
-        }
-      }
+      const online = agentOnline(ctx);
+      const macApps = ctx.agent.configured ? (online ? "available" : "Mac helper offline") : "needs the Mac helper";
       return text({
-        agent_online: s.agent_online,
-        agent_last_seen: s.agent_last_seen,
-        mac_time_zone: tz ?? null,
-        mac_local_now: localNow ?? null,
-        utc_now: new Date().toISOString(),
-        agent: s.agent_info ?? null,
-        pending_commands: s.pending_commands,
+        calendar: ctx.icloud
+          ? "available (iCloud, works from any device)"
+          : ctx.agent.configured
+            ? online
+              ? "available (via Mac helper)"
+              : "Mac helper offline"
+            : "not connected",
+        reminders: macApps,
+        notes: macApps,
+        time_zone: ctx.timeZone,
+        time_zone_source: ctx.timeZoneSource,
+        local_now: formatInZone(new Date(), ctx.timeZone),
+        mac_helper: ctx.agent.configured
+          ? { online, last_seen: ctx.agent.lastSeen, computer: ctx.agent.info?.computer ?? null }
+          : null,
+        setup_url: `${ctx.origin}/dashboard`,
       });
     },
   );
@@ -108,7 +152,7 @@ export function registerAppleTools(server: McpServer, token: string) {
       inputSchema: z.object({}),
       annotations: readOnly,
     },
-    async () => execute(token, "calendar", "list_calendars", {}),
+    async () => calendar(ctx, "list_calendars", {}),
   );
 
   server.registerTool(
@@ -116,7 +160,7 @@ export function registerAppleTools(server: McpServer, token: string) {
     {
       title: "List calendar events",
       description:
-        "List Apple Calendar events that start within a time range. Keep ranges small (days to a few weeks) for speed. Recurring events are returned by their original occurrence only.",
+        "List Apple Calendar events within a time range, with recurring events expanded. Keep ranges small (days to a few weeks) for speed.",
       inputSchema: z.object({
         start: dateTime.describe("Range start (inclusive)."),
         end: dateTime.describe("Range end (exclusive)."),
@@ -126,7 +170,7 @@ export function registerAppleTools(server: McpServer, token: string) {
       }),
       annotations: readOnly,
     },
-    async (args) => execute(token, "calendar", "list_events", args),
+    async (args) => calendar(ctx, "list_events", args),
   );
 
   server.registerTool(
@@ -134,7 +178,7 @@ export function registerAppleTools(server: McpServer, token: string) {
     {
       title: "Create calendar event",
       description:
-        "Create an event in Apple Calendar. If no calendar is given, the first writable calendar is used. Defaults to a 1 hour duration when end is omitted.",
+        "Create an event in Apple Calendar. If no calendar is given, the main calendar is used. Defaults to 1 hour when end is omitted; a date without a time makes an all-day event (end is the inclusive last day).",
       inputSchema: z.object({
         title: z.string().min(1),
         start: dateTime,
@@ -153,14 +197,15 @@ export function registerAppleTools(server: McpServer, token: string) {
       }),
       annotations: write,
     },
-    async (args) => execute(token, "calendar", "create_event", args),
+    async (args) => calendar(ctx, "create_event", args),
   );
 
   server.registerTool(
     "calendar_update_event",
     {
       title: "Update calendar event",
-      description: "Change fields of an existing event, found by the id returned from list/create.",
+      description:
+        "Change fields of an existing event, found by the id returned from list/create. For a recurring event this changes the whole series.",
       inputSchema: z.object({
         id: z.string().describe("Event id (uid) from calendar_list_events."),
         calendar: z.string().optional().describe("Calendar the event is in, if known (faster lookup)."),
@@ -174,21 +219,22 @@ export function registerAppleTools(server: McpServer, token: string) {
       }),
       annotations: write,
     },
-    async (args) => execute(token, "calendar", "update_event", args),
+    async (args) => calendar(ctx, "update_event", args),
   );
 
   server.registerTool(
     "calendar_delete_event",
     {
       title: "Delete calendar event",
-      description: "Delete an event from Apple Calendar. Confirm with the user before deleting.",
+      description:
+        "Delete an event from Apple Calendar (for a recurring event, the whole series). Confirm with the user before deleting.",
       inputSchema: z.object({
         id: z.string(),
         calendar: z.string().optional(),
       }),
       annotations: destructive,
     },
-    async (args) => execute(token, "calendar", "delete_event", args),
+    async (args) => calendar(ctx, "delete_event", args),
   );
 
   // ------------------------------------------------------------- reminders
@@ -200,7 +246,7 @@ export function registerAppleTools(server: McpServer, token: string) {
       inputSchema: z.object({}),
       annotations: readOnly,
     },
-    async () => execute(token, "reminders", "list_lists", {}),
+    async () => onMac(ctx, "reminders", "list_lists", {}),
   );
 
   server.registerTool(
@@ -217,7 +263,7 @@ export function registerAppleTools(server: McpServer, token: string) {
       }),
       annotations: readOnly,
     },
-    async (args) => execute(token, "reminders", "list_reminders", args),
+    async (args) => onMac(ctx, "reminders", "list_reminders", args),
   );
 
   server.registerTool(
@@ -236,7 +282,7 @@ export function registerAppleTools(server: McpServer, token: string) {
       }),
       annotations: write,
     },
-    async (args) => execute(token, "reminders", "create_reminder", args),
+    async (args) => onMac(ctx, "reminders", "create_reminder", args),
   );
 
   server.registerTool(
@@ -256,7 +302,7 @@ export function registerAppleTools(server: McpServer, token: string) {
       }),
       annotations: write,
     },
-    async (args) => execute(token, "reminders", "update_reminder", args),
+    async (args) => onMac(ctx, "reminders", "update_reminder", args),
   );
 
   server.registerTool(
@@ -267,7 +313,7 @@ export function registerAppleTools(server: McpServer, token: string) {
       inputSchema: z.object({ id: z.string() }),
       annotations: destructive,
     },
-    async (args) => execute(token, "reminders", "delete_reminder", args),
+    async (args) => onMac(ctx, "reminders", "delete_reminder", args),
   );
 
   // ----------------------------------------------------------------- notes
@@ -279,7 +325,7 @@ export function registerAppleTools(server: McpServer, token: string) {
       inputSchema: z.object({}),
       annotations: readOnly,
     },
-    async () => execute(token, "notes", "list_folders", {}),
+    async () => onMac(ctx, "notes", "list_folders", {}),
   );
 
   server.registerTool(
@@ -296,7 +342,7 @@ export function registerAppleTools(server: McpServer, token: string) {
       }),
       annotations: readOnly,
     },
-    async (args) => execute(token, "notes", "search_notes", args),
+    async (args) => onMac(ctx, "notes", "search_notes", args),
   );
 
   server.registerTool(
@@ -307,7 +353,7 @@ export function registerAppleTools(server: McpServer, token: string) {
       inputSchema: z.object({ id: z.string() }),
       annotations: readOnly,
     },
-    async (args) => execute(token, "notes", "get_note", args),
+    async (args) => onMac(ctx, "notes", "get_note", args),
   );
 
   server.registerTool(
@@ -323,7 +369,7 @@ export function registerAppleTools(server: McpServer, token: string) {
       }),
       annotations: write,
     },
-    async (args) => execute(token, "notes", "create_note", args),
+    async (args) => onMac(ctx, "notes", "create_note", args),
   );
 
   server.registerTool(
@@ -341,7 +387,7 @@ export function registerAppleTools(server: McpServer, token: string) {
       }),
       annotations: write,
     },
-    async (args) => execute(token, "notes", "update_note", args),
+    async (args) => onMac(ctx, "notes", "update_note", args),
   );
 
   server.registerTool(
@@ -352,6 +398,6 @@ export function registerAppleTools(server: McpServer, token: string) {
       inputSchema: z.object({ id: z.string() }),
       annotations: destructive,
     },
-    async (args) => execute(token, "notes", "delete_note", args),
+    async (args) => onMac(ctx, "notes", "delete_note", args),
   );
 }

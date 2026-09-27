@@ -13,14 +13,23 @@ export default async function SetupPage() {
     <main className="page">
       <p className="eyebrow">Setup guide · about 5 minutes</p>
       <h1>Connect Claude to your Apple apps</h1>
-      <p className="lede">Four steps. You only do this once.</p>
+      <p className="lede">Four steps, done once. After that it works from every device you use Claude on.</p>
 
       <div className="card requirements">
         <h3>What you need</h3>
         <ul>
-          <li>A Mac signed in to your iCloud account, with Calendar, Reminders and Notes set up.</li>
+          <li>An Apple ID that uses iCloud Calendar. Two-factor authentication must be on, which is the default.</li>
           <li>A Claude plan that lets you add custom connectors.</li>
-          <li>About 5 minutes.</li>
+          <li>
+            <em>Optional:</em> a Mac, if you also want Reminders and Notes.
+          </li>
+        </ul>
+        <p className="hint">Once set up, it works in Claude everywhere:</p>
+        <ul className="platforms">
+          <li>claude.ai in any browser</li>
+          <li>Claude for Mac &amp; Windows</li>
+          <li>Claude for iPhone</li>
+          <li>Claude for iPad</li>
         </ul>
       </div>
 
@@ -42,28 +51,62 @@ export default async function SetupPage() {
         <li className="step">
           <div className="step-num">2</div>
           <div className="step-body">
-            <h2>Install the helper on your Mac</h2>
-            <p>The helper runs quietly in the background and makes the changes Claude asks for.</p>
-            <ol className="substeps">
-              <li>
-                On your Mac, open your <Link href="/dashboard">dashboard</Link> and click <strong>Get install command</strong>
-                , then <strong>Copy</strong>.
-              </li>
-              <li>
-                Open <strong>Terminal</strong>: press <kbd>⌘</kbd> + <kbd>Space</kbd>, type <em>Terminal</em>, and press{" "}
-                <kbd>Return</kbd>.
-              </li>
-              <li>
-                Paste the command (<kbd>⌘</kbd> + <kbd>V</kbd>) and press <kbd>Return</kbd>.
-              </li>
-              <li>
-                Your Mac will ask three times whether <em>&ldquo;osascript&rdquo;</em> may control Calendar, Reminders
-                and Notes. Click <strong>OK</strong> each time.
-              </li>
-            </ol>
-            <p className="hint">
-              Your dashboard switches to <span className="pill pill-ok">Mac connected</span> within a few seconds.
-            </p>
+            <h2>Connect your Apple account</h2>
+            <p>On your dashboard, pick one or both of these:</p>
+
+            <div className="option">
+              <div className="option-head">
+                <h3>iCloud Calendar</h3>
+                <span className="pill pill-accent">Recommended · no Mac needed</span>
+              </div>
+              <ol className="substeps">
+                <li>
+                  Go to{" "}
+                  <a href="https://account.apple.com/account/manage" target="_blank" rel="noreferrer">
+                    account.apple.com
+                  </a>
+                  , sign in, and open <strong>Sign-In and Security → App-Specific Passwords</strong>. This works from
+                  any device, including your iPhone.
+                </li>
+                <li>
+                  Click <strong>+</strong>, name it <em>Claude</em>, and copy the password it shows (like{" "}
+                  <code>abcd-efgh-ijkl-mnop</code>).
+                </li>
+                <li>
+                  On your <Link href="/dashboard">dashboard</Link>, enter your Apple ID email and that password, then
+                  click <strong>Connect iCloud Calendar</strong>.
+                </li>
+              </ol>
+              <p className="hint">
+                An app-specific password can&rsquo;t sign in to your Apple ID or change your account. You can revoke it
+                anytime at account.apple.com.
+              </p>
+            </div>
+
+            <div className="option">
+              <div className="option-head">
+                <h3>Mac helper</h3>
+                <span className="pill">Optional · adds Reminders &amp; Notes</span>
+              </div>
+              <p className="muted">
+                Apple doesn&rsquo;t offer an online way in to Reminders or Notes, so these go through a small helper on
+                a Mac signed in to your iCloud. Changes still sync to your iPhone and iPad as usual.
+              </p>
+              <ol className="substeps">
+                <li>
+                  On the Mac, open your <Link href="/dashboard">dashboard</Link>, click <strong>Get install command</strong>
+                  , then <strong>Copy</strong>.
+                </li>
+                <li>
+                  Open <strong>Terminal</strong>: press <kbd>⌘</kbd> + <kbd>Space</kbd>, type <em>Terminal</em>, and
+                  press <kbd>Return</kbd>. Paste the command and press <kbd>Return</kbd>.
+                </li>
+                <li>
+                  Click <strong>OK</strong> each time your Mac asks whether <em>&ldquo;osascript&rdquo;</em> may control
+                  Calendar, Reminders and Notes.
+                </li>
+              </ol>
+            </div>
           </div>
         </li>
 
@@ -73,7 +116,8 @@ export default async function SetupPage() {
             <h2>Add the connector in Claude</h2>
             <ol className="substeps">
               <li>
-                In Claude (web or desktop app), open <strong>Settings → Connectors</strong>.
+                Open Claude at <strong>claude.ai</strong> or in the desktop app, then go to{" "}
+                <strong>Settings → Connectors</strong>.
               </li>
               <li>
                 Click <strong>Add custom connector</strong>.
@@ -87,6 +131,9 @@ export default async function SetupPage() {
                 step 1 and click <strong>Allow</strong>.
               </li>
             </ol>
+            <p className="hint">
+              You only add it once. It then appears in Claude on your iPhone and iPad too, under the same Claude account.
+            </p>
           </div>
         </li>
 
@@ -98,8 +145,10 @@ export default async function SetupPage() {
             <ul className="examples">
               <li>&ldquo;What&rsquo;s on my calendar tomorrow?&rdquo;</li>
               <li>&ldquo;Add lunch with Sam on Friday at noon and remind me Thursday to book a table.&rdquo;</li>
-              <li>&ldquo;Make a note called Trip ideas with a packing list for a weekend in Montreal.&rdquo;</li>
-              <li>&ldquo;Which reminders are overdue? Mark the grocery one as done.&rdquo;</li>
+              <li>&ldquo;Move my dentist appointment to Thursday at 4pm.&rdquo;</li>
+              <li>
+                With the Mac helper: &ldquo;Which reminders are overdue? Mark the grocery one as done.&rdquo;
+              </li>
             </ul>
           </div>
         </li>
@@ -107,6 +156,28 @@ export default async function SetupPage() {
 
       <section className="faq" id="troubleshooting">
         <h2>Troubleshooting</h2>
+        <details>
+          <summary>Does it work on my iPhone and iPad?</summary>
+          <p>
+            Yes. Add the connector once, and it works in the Claude app on iPhone and iPad too. With iCloud Calendar
+            connected, calendar requests go straight to iCloud and don&rsquo;t need a Mac at all.
+          </p>
+        </details>
+        <details>
+          <summary>Why do Reminders and Notes need a Mac?</summary>
+          <p>
+            Apple syncs Reminders and Notes through a private system with no public access for other apps. A Mac signed
+            in to your iCloud can change them locally, and iCloud then syncs the changes to your other devices. Calendar
+            uses the open CalDAV standard, so it can connect directly.
+          </p>
+        </details>
+        <details>
+          <summary>iCloud says my password is wrong</summary>
+          <p>
+            Use an <strong>app-specific password</strong> from account.apple.com, not your normal Apple ID password.
+            Make sure the email is your Apple ID. If you recently revoked the password, create a new one and reconnect.
+          </p>
+        </details>
         <details>
           <summary>Claude says my Mac is offline</summary>
           <p>
@@ -144,8 +215,10 @@ export default async function SetupPage() {
         <details>
           <summary>What data do you keep?</summary>
           <p>
-            Your email, a hashed password, and a short-lived queue of the requests Claude makes and their results, which
-            are deleted after 7 days. Your calendars, reminders and notes stay on your Mac and in your iCloud account.
+            Your email, a hashed password, your time zone, and, if you connect iCloud, your Apple ID email and an
+            encrypted app-specific password. Calendar requests are sent to iCloud as Claude makes them and aren&rsquo;t
+            stored. Requests for the Mac helper wait in a short queue and are deleted after 7 days. Your calendars,
+            reminders and notes stay in your iCloud account.
           </p>
         </details>
       </section>

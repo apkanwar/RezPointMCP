@@ -67,11 +67,11 @@ export default async function AuthorizePage({ searchParams }: Props) {
           <li>✅ See, add, complete and delete Reminders</li>
           <li>📝 Search, read, write and delete Notes</li>
         </ul>
-        {!agentOnline(overview) && (
+        {!overview.icloud_apple_id && !agentOnline(overview) && (
           <p className="notice">
-            Your Mac helper isn&rsquo;t connected yet. You can allow access now and{" "}
+            You haven&rsquo;t connected iCloud or a Mac yet. You can allow access now and{" "}
             <Link href="/dashboard" target="_blank">
-              finish Mac setup
+              finish setup
             </Link>{" "}
             afterwards.
           </p>

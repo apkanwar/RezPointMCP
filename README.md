@@ -4,6 +4,13 @@ A remote [Model Context Protocol](https://modelcontextprotocol.io) server that l
 
 > "Move my dentist appointment to Thursday at 4, remind me the day before to confirm, and add a note with the questions I want to ask."
 
+## Platforms
+
+Add the connector once and it follows your Claude account: claude.ai in any browser, the Mac and Windows apps, and the iPhone and iPad apps.
+
+- **Calendar** connects **directly to iCloud** over CalDAV using an app-specific password, so no Mac is needed.
+- **Reminders and Notes** have no public iCloud API, since Apple syncs them over private CloudKit. They go through the optional **Mac helper** described below. iCloud then syncs the changes to your iPhone and iPad.
+
 ## How it works
 
 Apple has no web API for Notes or Reminders. This project uses a small agent on your Mac that runs each request locally through AppleScript (JavaScript for Automation):
@@ -35,7 +42,9 @@ Your calendar, reminder and note data stays on your Mac. The queue holds only th
 Open the site and follow **/setup**. In short:
 
 1. **Create an account** (email and password) at `/signup`.
-2. **Install the Mac helper:** on your dashboard click **Get install command**, paste it into Terminal, and click **OK** when macOS asks whether *osascript* may control Calendar, Reminders and Notes. The dashboard shows *Mac connected* once it's running.
+2. **Connect your Apple account** on the dashboard:
+   - **iCloud Calendar (no Mac):** create an app-specific password at account.apple.com (*Sign-In and Security → App-Specific Passwords*), then enter it with your Apple ID. It's checked against iCloud and stored encrypted.
+   - **Mac helper (optional, adds Reminders and Notes):** click **Get install command**, paste it into Terminal, and click **OK** when macOS asks whether *osascript* may control Calendar, Reminders and Notes.
 3. **Add the connector in Claude:** *Settings → Connectors → Add custom connector*, URL `https://<app>/api/mcp`. Claude opens a sign-in window. Sign in and click **Allow**.
 4. Ask Claude something like "What's on my calendar tomorrow?"
 
@@ -63,7 +72,7 @@ URL-based client IDs (Client ID Metadata Documents) are also supported. Access t
    insert into private.settings (key, value)
    values ('server_secret_hash', encode(extensions.digest('<SERVER_SECRET>', 'sha256'), 'hex'));
    ```
-2. **Vercel:** import this repo and set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `SERVER_SECRET` (see `.env.example`). Set `PUBLIC_URL` too if the app sits behind a proxy that rewrites the host.
+2. **Vercel:** import this repo and set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SERVER_SECRET` and `ENCRYPTION_KEY` (see `.env.example`). Set `PUBLIC_URL` too if the app sits behind a proxy that rewrites the host.
 
 ### Security model
 
@@ -71,6 +80,7 @@ URL-based client IDs (Client ID Metadata Documents) are also supported. Access t
 - **Agent and MCP RPCs** require the caller's bearer token: the agent token (`amag_`), an OAuth access token (`amoa_`) or a private connector token (`amcp_`).
 - **Auth and OAuth RPCs** also require `SERVER_SECRET`, which only the Vercel app holds, so they can't be called directly with the public key.
 - All tokens are 256-bit random values and only their SHA-256 hashes are stored. Passwords are hashed with bcrypt.
+- **iCloud credentials:** app-specific passwords are encrypted with AES-256-GCM by the Vercel app before storage, with `ENCRYPTION_KEY` held only in Vercel. An app-specific password can't sign in to the Apple ID or change the account, and the user can revoke it at account.apple.com. Connection attempts are limited to 10 per hour per IP.
 - **Rate limits:** sign-ups (5 per hour per IP), logins (30 per 15 minutes per IP, plus a 15-minute lockout after 10 failed attempts on one account) and client registrations.
 - **Browser protections:** session cookies are `HttpOnly` and `SameSite=Lax`, state-changing requests check `Origin`, and pages send `frame-ancestors 'none'`.
 - The consent screen shows the redirect host, because an app's display name is self-declared and could be spoofed.
@@ -78,8 +88,9 @@ URL-based client IDs (Client ID Metadata Documents) are also supported. Access t
 
 ## Limitations
 
-- The Mac must be on, awake and logged in for commands to run.
-- `calendar_list_events` returns recurring events by their original occurrence only. It does not expand the series.
+- The Mac helper only runs commands while the Mac is on, awake and logged in.
+- Calendar changes to a recurring event apply to the whole series. Recurring events are expanded when listed through iCloud, but not through the Mac helper.
+- Reminders and Notes need a Mac that is on and signed in to the user's iCloud.
 - Replacing a note's body rewrites it as simple formatting (headings, bullets, paragraphs). Use `append` to keep rich content and attachments. Locked notes can't be read or edited.
 
 ## Development

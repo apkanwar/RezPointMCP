@@ -62,6 +62,8 @@ export default function Dashboard({ initial, connectorUrl }: { initial: Status; 
   }
 
   const macDone = status.agent_online;
+  const icloudDone = !!status.icloud_apple_id;
+  const appleDone = icloudDone || macDone;
   const claudeDone = status.connections.length > 0;
   const info = status.agent_info;
   // A Mac has actually checked in with the current or a previous token.
@@ -84,32 +86,82 @@ export default function Dashboard({ initial, connectorUrl }: { initial: Status; 
           </div>
         </li>
 
-        <li className={macDone ? "step done" : "step"}>
-          <div className="step-num">{macDone ? "✓" : "2"}</div>
+        <li className={appleDone ? "step done" : "step"}>
+          <div className="step-num">{appleDone ? "✓" : "2"}</div>
           <div className="step-body">
             <div className="step-title">
-              <h2>Install the helper on your Mac</h2>
-              {macDone ? (
-                <span className="pill pill-ok">Mac connected</span>
-              ) : status.agent_configured && status.agent_last_seen ? (
-                <span className="pill pill-warn">Offline · last seen {ago(status.agent_last_seen)}</span>
+              <h2>Connect your Apple account</h2>
+              {appleDone && <span className="pill pill-ok">Connected</span>}
+            </div>
+            <p className="muted">
+              Choose one or both. Once connected, Claude can use it from your Mac, PC, iPhone, iPad or the web.
+            </p>
+
+            <div className="option">
+              <div className="option-head">
+                <h3>iCloud Calendar</h3>
+                <span className="pill pill-accent">Recommended · no Mac needed</span>
+                {icloudDone && <span className="pill pill-ok">Connected</span>}
+              </div>
+              {icloudDone ? (
+                <div className="row-between">
+                  <p className="muted">
+                    Connected as <strong>{status.icloud_apple_id}</strong>. Claude can read and change your calendars
+                    from anywhere.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn btn-small btn-danger"
+                    disabled={busy === "icloud-off"}
+                    onClick={() =>
+                      run("icloud-off", async () => {
+                        if (!confirm("Disconnect iCloud Calendar?")) return;
+                        await call("/api/account/icloud", "DELETE");
+                        setStatus((s) => ({ ...s, icloud_apple_id: null, icloud_connected_at: null }));
+                      })
+                    }
+                  >
+                    Disconnect
+                  </button>
+                </div>
               ) : (
-                <span className="pill">Not connected yet</span>
+                <ICloudForm
+                  onConnected={(appleId, timeZone) =>
+                    setStatus((s) => ({
+                      ...s,
+                      icloud_apple_id: appleId,
+                      icloud_connected_at: new Date().toISOString(),
+                      time_zone: timeZone,
+                    }))
+                  }
+                />
               )}
             </div>
-            {macDone && info && (
+
+            <div className="option">
+              <div className="option-head">
+                <h3>Mac helper</h3>
+                <span className="pill">Optional · adds Reminders &amp; Notes</span>
+                {macDone ? (
+                  <span className="pill pill-ok">Mac connected</span>
+                ) : macInstalled ? (
+                  <span className="pill pill-warn">Offline · last seen {ago(status.agent_last_seen)}</span>
+                ) : null}
+              </div>
               <p className="muted">
-                {info.computer ?? "Your Mac"}
-                {info.macos ? ` · macOS ${info.macos}` : ""}
-                {info.timeZone ? ` · ${info.timeZone}` : ""} · checked in {ago(status.agent_last_seen)}
+                Apple doesn&rsquo;t offer an online way in to Reminders or Notes, so a small helper on a Mac signed in to
+                your iCloud does it. It also handles Calendar if you skip iCloud above.
               </p>
-            )}
-            {!installCommand ? (
-              <>
-                {!macDone && <p>Do this on the Mac that has your Calendar, Reminders and Notes.</p>}
+              {macDone && info && (
+                <p className="muted small">
+                  {info.computer ?? "Your Mac"}
+                  {info.macos ? ` · macOS ${info.macos}` : ""} · checked in {ago(status.agent_last_seen)}
+                </p>
+              )}
+              {!installCommand ? (
                 <button
                   type="button"
-                  className={macDone ? "btn btn-small" : "btn btn-primary"}
+                  className="btn btn-small"
                   disabled={busy === "agent"}
                   onClick={() =>
                     run("agent", async () => {
@@ -126,28 +178,34 @@ export default function Dashboard({ initial, connectorUrl }: { initial: Status; 
                 >
                   {busy === "agent" ? "Creating…" : macInstalled ? "Reinstall or move to another Mac" : "Get install command"}
                 </button>
-              </>
-            ) : (
-              <>
-                <ol className="substeps">
-                  <li>
-                    Copy this command. It contains a private key, so don&rsquo;t share it.
-                    <CopyField value={installCommand} multiline />
-                  </li>
-                  <li>
-                    Open <strong>Terminal</strong> (<kbd>⌘</kbd> + <kbd>Space</kbd>, type <em>Terminal</em>, press{" "}
-                    <kbd>Return</kbd>), paste the command and press <kbd>Return</kbd>.
-                  </li>
-                  <li>
-                    Click <strong>OK</strong> when your Mac asks if &ldquo;osascript&rdquo; may control Calendar,
-                    Reminders and Notes.
-                  </li>
-                </ol>
-                <p className="hint">
-                  {macDone ? "Your Mac is connected." : "Waiting for your Mac… this page updates automatically."}
-                </p>
-              </>
-            )}
+              ) : (
+                <>
+                  <ol className="substeps">
+                    <li>
+                      Copy this command. It contains a private key, so don&rsquo;t share it.
+                      <CopyField value={installCommand} multiline />
+                    </li>
+                    <li>
+                      On your Mac, open <strong>Terminal</strong> (<kbd>⌘</kbd> + <kbd>Space</kbd>, type{" "}
+                      <em>Terminal</em>, press <kbd>Return</kbd>), paste the command and press <kbd>Return</kbd>.
+                    </li>
+                    <li>
+                      Click <strong>OK</strong> when your Mac asks if &ldquo;osascript&rdquo; may control Calendar,
+                      Reminders and Notes.
+                    </li>
+                  </ol>
+                  <p className="hint">
+                    {macDone ? "Your Mac is connected." : "Waiting for your Mac… this page updates automatically."}
+                  </p>
+                </>
+              )}
+            </div>
+
+            <TimeZoneRow
+              value={status.time_zone}
+              macZone={typeof info?.timeZone === "string" ? info.timeZone : null}
+              onSaved={(tz) => setStatus((s) => ({ ...s, time_zone: tz }))}
+            />
           </div>
         </li>
 
@@ -173,15 +231,19 @@ export default function Dashboard({ initial, connectorUrl }: { initial: Status; 
           </div>
         </li>
 
-        <li className={macDone && claudeDone ? "step done" : "step"}>
+        <li className={appleDone && claudeDone ? "step done" : "step"}>
           <div className="step-num">4</div>
           <div className="step-body">
             <h2>Try it</h2>
-            <p>In a new Claude chat with the Apple connector switched on, ask:</p>
+            <p>
+              In a new Claude chat on any device (claude.ai, the desktop app, or the iPhone/iPad app) with the Apple
+              connector switched on, ask:
+            </p>
             <ul className="examples">
               <li>&ldquo;What&rsquo;s on my calendar this week?&rdquo;</li>
-              <li>&ldquo;Remind me to call the bank tomorrow at 10am.&rdquo;</li>
-              <li>&ldquo;Add a note called Groceries with milk, eggs and coffee.&rdquo;</li>
+              <li>&ldquo;Move my dentist appointment to Thursday at 4pm.&rdquo;</li>
+              {macInstalled && <li>&ldquo;Remind me to call the bank tomorrow at 10am.&rdquo;</li>}
+              {macInstalled && <li>&ldquo;Add a note called Groceries with milk, eggs and coffee.&rdquo;</li>}
             </ul>
             <p className="hint">
               Stuck? See the <Link href="/setup#troubleshooting">troubleshooting tips</Link>.
@@ -264,5 +326,174 @@ export default function Dashboard({ initial, connectorUrl }: { initial: Status; 
         </div>
       </details>
     </>
+  );
+}
+
+function ICloudForm({ onConnected }: { onConnected: (appleId: string, timeZone: string) => void }) {
+  const [appleId, setAppleId] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string[] | null>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    try {
+      const res = await fetch("/api/account/icloud", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ apple_id: appleId, password, time_zone: browserZone }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? "Something went wrong");
+      setDone(body.calendars ?? []);
+      setPassword("");
+      onConnected(appleId, browserZone);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (done) return <p className="muted">Connected. Found {done.length} calendar{done.length === 1 ? "" : "s"}: {done.join(", ")}.</p>;
+
+  return (
+    <form onSubmit={submit}>
+      <p>For your security, Apple requires an <strong>app-specific password</strong> (not your normal password):</p>
+      <ol className="substeps">
+        <li>
+          Go to{" "}
+          <a href="https://account.apple.com/account/manage" target="_blank" rel="noreferrer">
+            account.apple.com
+          </a>{" "}
+          and sign in.
+        </li>
+        <li>
+          Open <strong>Sign-In and Security → App-Specific Passwords</strong>.
+        </li>
+        <li>
+          Click <strong>+</strong>, name it <em>Claude</em>, and copy the password it shows (like{" "}
+          <code>abcd-efgh-ijkl-mnop</code>).
+        </li>
+      </ol>
+      <div className="form-grid">
+        <div>
+          <label htmlFor="apple-id">Apple ID email</label>
+          <input
+            id="apple-id"
+            type="email"
+            autoComplete="username"
+            value={appleId}
+            onChange={(e) => setAppleId(e.target.value)}
+            placeholder="you@icloud.com"
+            required
+          />
+        </div>
+        <div>
+          <label htmlFor="asp">App-specific password</label>
+          <input
+            id="asp"
+            type="password"
+            autoComplete="off"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="abcd-efgh-ijkl-mnop"
+            required
+          />
+        </div>
+      </div>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      <button type="submit" className="btn btn-primary" disabled={busy} style={{ marginTop: 14 }}>
+        {busy ? "Checking with iCloud…" : "Connect iCloud Calendar"}
+      </button>
+      <p className="hint">
+        We check it with iCloud, then store it encrypted. It only works for calendars, contacts and mail (never your
+        Apple ID itself), and you can revoke it anytime at account.apple.com.
+      </p>
+    </form>
+  );
+}
+
+function TimeZoneRow({
+  value,
+  macZone,
+  onSaved,
+}: {
+  value: string | null;
+  macZone: string | null;
+  onSaved: (tz: string) => void;
+}) {
+  const effective = value ?? macZone ?? null;
+  // Browser-only values are read after mount to keep server and client renders identical.
+  const [browserZone, setBrowserZone] = useState<string | null>(null);
+  const [zones, setZones] = useState<string[]>([]);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(effective ?? "UTC");
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const bz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    setBrowserZone(bz);
+    setZones(typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [bz]);
+    if (!effective) setDraft(bz);
+  }, [effective]);
+
+  async function save(tz: string) {
+    setError(null);
+    try {
+      const res = await fetch("/api/account/time-zone", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ time_zone: tz }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? "Couldn't save");
+      onSaved(tz);
+      setEditing(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  return (
+    <div className="tz-row">
+      <span className="muted small">
+        Time zone for &ldquo;tomorrow at 3pm&rdquo;: <strong>{effective ?? "not set"}</strong>
+      </span>
+      {!editing ? (
+        <>
+          {!effective && browserZone && (
+            <button type="button" className="btn btn-small" onClick={() => save(browserZone)}>
+              Use {browserZone}
+            </button>
+          )}
+          <button type="button" className="btn btn-small" onClick={() => setEditing(true)}>
+            Change
+          </button>
+        </>
+      ) : (
+        <>
+          <select value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="Time zone">
+            {zones.map((z) => (
+              <option key={z} value={z}>
+                {z}
+              </option>
+            ))}
+          </select>
+          <button type="button" className="btn btn-small btn-primary" onClick={() => save(draft)}>
+            Save
+          </button>
+        </>
+      )}
+      {error && <span className="error small">{error}</span>}
+    </div>
   );
 }
