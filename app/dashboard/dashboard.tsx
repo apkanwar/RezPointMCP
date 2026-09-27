@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import CopyField from "@/components/copy-field";
 import { apiFetch, clerkSignedOut } from "@/lib/api-fetch";
+import { type DashboardTab, TAB_TITLES } from "@/lib/dashboard-tabs";
 import { openProModal } from "@/lib/pro-modal";
 import ActivityPanel from "./activity";
 import Faq from "./faq";
@@ -42,15 +43,8 @@ async function call(url: string, method: string) {
   return body;
 }
 
-export type Tab = "setup" | "queue" | "activity" | "apps" | "faq";
-
-const TAB_LABELS: Record<Tab, string> = {
-  setup: "Setup",
-  queue: "Queue",
-  activity: "Activity",
-  apps: "Connected Apps",
-  faq: "FAQ",
-};
+export type Tab = DashboardTab;
+const TAB_LABELS = TAB_TITLES;
 
 type AppleIdHint = { email: string | null; viaApple: boolean };
 
