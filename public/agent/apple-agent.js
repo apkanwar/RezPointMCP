@@ -1,0 +1,657 @@
+// Apple MCP agent: runs on the user's Mac (osascript -l JavaScript), polls the
+// command queue in Supabase and executes Calendar / Reminders / Notes actions.
+//
+// Config: ~/Library/Application Support/AppleMCP/config.json
+//   { "supabase_url", "supabase_key", "agent_token", "poll_seconds" }
+
+ObjC.import("Foundation");
+
+const AGENT_VERSION = "0.1.0";
+const sys = Application.currentApplication();
+sys.includeStandardAdditions = true;
+
+const HOME = ObjC.unwrap($.NSHomeDirectory());
+const DIR = HOME + "/Library/Application Support/AppleMCP";
+const CONFIG_PATH = DIR + "/config.json";
+const BODY_PATH = DIR + "/.request.json";
+
+// ------------------------------------------------------------------ helpers
+
+function log(...parts) {
+  console.log(new Date().toISOString() + " " + parts.join(" "));
+}
+
+function readFile(path) {
+  const s = $.NSString.stringWithContentsOfFileEncodingError(path, $.NSUTF8StringEncoding, null);
+  return s.isNil() ? null : ObjC.unwrap(s);
+}
+
+function writeFile(path, text) {
+  $(text).writeToFileAtomicallyEncodingError(path, true, $.NSUTF8StringEncoding, null);
+}
+
+function shq(s) {
+  return "'" + String(s).replace(/'/g, "'\\''") + "'";
+}
+
+function sh(cmd) {
+  return sys.doShellScript(cmd, { alteringLineEndings: false });
+}
+
+function safe(fn, fallback = null) {
+  try {
+    const v = fn();
+    return v === undefined ? fallback : v;
+  } catch (e) {
+    return fallback;
+  }
+}
+
+function fail(message) {
+  throw new Error(message);
+}
+
+function rpc(cfg, fn, args) {
+  writeFile(BODY_PATH, JSON.stringify(args));
+  const out = sh(
+    "curl -sS -m 30 -X POST " +
+      shq(cfg.supabase_url.replace(/\/$/, "") + "/rest/v1/rpc/" + fn) +
+      " -H " + shq("apikey: " + cfg.supabase_key) +
+      " -H 'content-type: application/json'" +
+      " --data-binary @" + shq(BODY_PATH) +
+      " -w '\\n%{http_code}'",
+  );
+  const nl = out.lastIndexOf("\n");
+  const status = parseInt(out.slice(nl + 1), 10);
+  const body = out.slice(0, nl);
+  const json = body ? JSON.parse(body) : null;
+  if (!(status >= 200 && status < 300)) {
+    throw new Error("RPC " + fn + " failed (" + status + "): " + (json && json.message ? json.message : body));
+  }
+  return json;
+}
+
+function timeZone() {
+  const tz = safe(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+  if (tz) return tz;
+  const link = safe(() => sh("readlink /etc/localtime"), "");
+  const i = link.indexOf("zoneinfo/");
+  return i >= 0 ? link.slice(i + 9).trim() : null;
+}
+
+function agentInfo() {
+  return {
+    version: AGENT_VERSION,
+    timeZone: timeZone(),
+    utcOffsetMinutes: -new Date().getTimezoneOffset(),
+    computer: safe(() => sh("scutil --get ComputerName").trim()),
+    macos: safe(() => sh("sw_vers -productVersion").trim()),
+  };
+}
+
+// Dates ----------------------------------------------------------------------
+
+const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function isDateOnly(s) {
+  return typeof s === "string" && DATE_ONLY.test(s);
+}
+
+function parseDate(s, field) {
+  if (s === undefined || s === null) return null;
+  const m = DATE_ONLY.exec(s);
+  // Date-only strings are UTC per the JS spec; treat them as local midnight.
+  const d = m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date(s);
+  if (isNaN(d.getTime())) fail("Invalid date for " + (field || "date") + ": " + s);
+  return d;
+}
+
+function iso(d) {
+  if (!d || !(d instanceof Date) || isNaN(d.getTime())) return null;
+  const p = (n) => String(n).padStart(2, "0");
+  const off = -d.getTimezoneOffset();
+  const sign = off >= 0 ? "+" : "-";
+  const a = Math.abs(off);
+  return (
+    d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) +
+    "T" + p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds()) +
+    sign + p(Math.floor(a / 60)) + ":" + p(a % 60)
+  );
+}
+
+function matches(query, ...fields) {
+  if (!query) return true;
+  const q = String(query).toLowerCase();
+  return fields.some((f) => f && String(f).toLowerCase().includes(q));
+}
+
+function eqName(a, b) {
+  return String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+}
+
+// ----------------------------------------------------------------- calendar
+
+const Calendar = Application("Calendar");
+
+function findCalendar(name) {
+  const cals = Calendar.calendars();
+  const hit = cals.find((c) => eqName(c.name(), name));
+  if (!hit) fail("No calendar named \"" + name + "\". Available: " + cals.map((c) => c.name()).join(", "));
+  return hit;
+}
+
+function defaultCalendar() {
+  const hit = Calendar.calendars().find((c) => safe(() => c.writable(), false));
+  if (!hit) fail("No writable calendar found");
+  return hit;
+}
+
+function eventJson(ev, calName) {
+  return {
+    id: ev.uid(),
+    calendar: calName || safe(() => ev.calendar().name()),
+    title: ev.summary(),
+    start: iso(ev.startDate()),
+    end: iso(ev.endDate()),
+    all_day: safe(() => ev.alldayEvent(), false),
+    location: safe(() => ev.location()),
+    notes: safe(() => ev.description()),
+    url: safe(() => ev.url()),
+  };
+}
+
+function findEvent(id, calName) {
+  const cals = calName ? [findCalendar(calName)] : Calendar.calendars();
+  for (const cal of cals) {
+    const hits = safe(() => cal.events.whose({ uid: id })(), []);
+    if (hits.length) return { ev: hits[0], cal };
+  }
+  fail("No event with id " + id);
+}
+
+const calendarActions = {
+  list_calendars() {
+    return Calendar.calendars().map((c) => ({
+      name: c.name(),
+      writable: safe(() => c.writable(), null),
+      description: safe(() => c.description()),
+    }));
+  },
+
+  list_events(p) {
+    const start = parseDate(p.start, "start");
+    const end = parseDate(p.end, "end");
+    const limit = p.limit || 100;
+    const cals = p.calendar ? [findCalendar(p.calendar)] : Calendar.calendars();
+    const events = [];
+    for (const cal of cals) {
+      const spec = cal.events.whose({
+        _and: [{ startDate: { _greaterThanEquals: start } }, { startDate: { _lessThan: end } }],
+      });
+      // Bulk property reads: one Apple Event per property instead of per event.
+      const ids = safe(() => spec.uid(), []);
+      if (!ids.length) continue;
+      const titles = spec.summary();
+      const starts = spec.startDate();
+      const ends = spec.endDate();
+      const allDay = safe(() => spec.alldayEvent(), []);
+      const locs = safe(() => spec.location(), []);
+      const notes = safe(() => spec.description(), []);
+      const calName = cal.name();
+      for (let i = 0; i < ids.length; i++) {
+        if (!matches(p.query, titles[i], locs[i], notes[i])) continue;
+        events.push({
+          id: ids[i],
+          calendar: calName,
+          title: titles[i],
+          start: iso(starts[i]),
+          end: iso(ends[i]),
+          all_day: !!allDay[i],
+          location: locs[i] || null,
+          notes: notes[i] || null,
+        });
+      }
+    }
+    events.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
+    return { count: events.length, truncated: events.length > limit, events: events.slice(0, limit) };
+  },
+
+  create_event(p) {
+    const cal = p.calendar ? findCalendar(p.calendar) : defaultCalendar();
+    const start = parseDate(p.start, "start");
+    let end = p.end ? parseDate(p.end, "end") : null;
+    const allDay = p.all_day === true || (p.all_day === undefined && isDateOnly(p.start) && !p.end);
+    if (!end) end = new Date(start.getTime() + (allDay ? 24 * 3600e3 : 3600e3));
+    if (end < start) fail("end must be after start");
+
+    const props = { summary: p.title, startDate: start, endDate: end, alldayEvent: allDay };
+    if (p.location) props.location = p.location;
+    if (p.notes) props.description = p.notes;
+    if (p.url) props.url = p.url;
+    const ev = Calendar.Event(props);
+    cal.events.push(ev);
+
+    if (typeof p.alert_minutes_before === "number") {
+      safe(() => ev.displayAlarms.push(Calendar.DisplayAlarm({ triggerInterval: -p.alert_minutes_before })));
+    }
+    return { created: eventJson(ev, cal.name()) };
+  },
+
+  update_event(p) {
+    const { ev, cal } = findEvent(p.id, p.calendar);
+    if (p.title !== undefined) ev.summary = p.title;
+    if (p.all_day !== undefined) ev.alldayEvent = p.all_day;
+    if (p.start !== undefined) {
+      const oldStart = ev.startDate();
+      const oldEnd = ev.endDate();
+      const start = parseDate(p.start, "start");
+      ev.startDate = start;
+      // Keep the duration unless a new end is given.
+      if (p.end === undefined) ev.endDate = new Date(start.getTime() + (oldEnd - oldStart));
+    }
+    if (p.end !== undefined) ev.endDate = parseDate(p.end, "end");
+    if (p.location !== undefined) ev.location = p.location;
+    if (p.notes !== undefined) ev.description = p.notes;
+    if (p.url !== undefined) ev.url = p.url;
+    return { updated: eventJson(ev, cal.name()) };
+  },
+
+  delete_event(p) {
+    const { ev, cal } = findEvent(p.id, p.calendar);
+    const summary = eventJson(ev, cal.name());
+    Calendar.delete(ev);
+    return { deleted: summary };
+  },
+};
+
+// ---------------------------------------------------------------- reminders
+
+const Reminders = Application("Reminders");
+
+const PRIORITY_TO_NUM = { none: 0, high: 1, medium: 5, low: 9 };
+function priorityName(n) {
+  if (!n) return "none";
+  if (n <= 4) return "high";
+  if (n === 5) return "medium";
+  return "low";
+}
+
+function findList(name) {
+  const lists = Reminders.lists();
+  const hit = lists.find((l) => eqName(l.name(), name));
+  if (!hit) fail("No reminders list named \"" + name + "\". Available: " + lists.map((l) => l.name()).join(", "));
+  return hit;
+}
+
+function findReminder(id) {
+  const r = Reminders.reminders.byId(id);
+  if (!safe(() => r.exists(), false)) fail("No reminder with id " + id);
+  return r;
+}
+
+function reminderJson(r) {
+  const allDayDue = safe(() => r.alldayDueDate());
+  const due = safe(() => r.dueDate());
+  return {
+    id: r.id(),
+    title: r.name(),
+    list: safe(() => r.container().name()),
+    notes: safe(() => r.body()),
+    completed: safe(() => r.completed(), false),
+    due: allDayDue ? iso(allDayDue).slice(0, 10) : iso(due),
+    remind_at: iso(safe(() => r.remindMeDate())),
+    priority: priorityName(safe(() => r.priority(), 0)),
+    flagged: safe(() => r.flagged(), false),
+  };
+}
+
+function applyDue(r, due) {
+  if (due === null) {
+    safe(() => (r.dueDate = null));
+    safe(() => (r.alldayDueDate = null));
+  } else if (isDateOnly(due)) {
+    r.alldayDueDate = parseDate(due, "due");
+  } else {
+    r.dueDate = parseDate(due, "due");
+  }
+}
+
+const reminderActions = {
+  list_lists() {
+    return Reminders.lists().map((l) => ({
+      name: l.name(),
+      incomplete: safe(() => l.reminders.whose({ completed: false }).length, null),
+    }));
+  },
+
+  list_reminders(p) {
+    const limit = p.limit || 100;
+    const lists = p.list ? [findList(p.list)] : Reminders.lists();
+    const dueBefore = p.due_before ? parseDate(p.due_before, "due_before") : null;
+    const out = [];
+    for (const list of lists) {
+      const spec = p.include_completed ? list.reminders : list.reminders.whose({ completed: false });
+      const ids = safe(() => spec.id(), []);
+      if (!ids.length) continue;
+      const names = spec.name();
+      const bodies = safe(() => spec.body(), []);
+      const dues = safe(() => spec.dueDate(), []);
+      const allDayDues = safe(() => spec.alldayDueDate(), []);
+      const done = safe(() => spec.completed(), []);
+      const prios = safe(() => spec.priority(), []);
+      const flags = safe(() => spec.flagged(), []);
+      const listName = list.name();
+      for (let i = 0; i < ids.length; i++) {
+        const dueDate = allDayDues[i] || dues[i] || null;
+        if (dueBefore && !(dueDate && dueDate < dueBefore)) continue;
+        if (!matches(p.query, names[i], bodies[i])) continue;
+        out.push({
+          id: ids[i],
+          title: names[i],
+          list: listName,
+          notes: bodies[i] || null,
+          completed: !!done[i],
+          due: allDayDues[i] ? iso(allDayDues[i]).slice(0, 10) : iso(dues[i]),
+          priority: priorityName(prios[i]),
+          flagged: !!flags[i],
+        });
+      }
+    }
+    // Soonest due first, undated last.
+    out.sort((a, b) => (a.due || "￿").localeCompare(b.due || "￿"));
+    return { count: out.length, truncated: out.length > limit, reminders: out.slice(0, limit) };
+  },
+
+  create_reminder(p) {
+    const list = p.list ? findList(p.list) : safe(() => Reminders.defaultList()) || Reminders.lists()[0];
+    const props = { name: p.title };
+    if (p.notes) props.body = p.notes;
+    if (p.priority) props.priority = PRIORITY_TO_NUM[p.priority];
+    if (p.flagged !== undefined) props.flagged = p.flagged;
+    const r = Reminders.Reminder(props);
+    list.reminders.push(r);
+    if (p.due) applyDue(r, p.due);
+    if (p.remind_at) r.remindMeDate = parseDate(p.remind_at, "remind_at");
+    return { created: reminderJson(r) };
+  },
+
+  update_reminder(p) {
+    let r = findReminder(p.id);
+    if (p.title !== undefined) r.name = p.title;
+    if (p.notes !== undefined) r.body = p.notes;
+    if (p.due !== undefined) applyDue(r, p.due);
+    if (p.priority !== undefined) r.priority = PRIORITY_TO_NUM[p.priority];
+    if (p.flagged !== undefined) r.flagged = p.flagged;
+    if (p.completed !== undefined) r.completed = p.completed;
+    if (p.list !== undefined) {
+      const target = findList(p.list);
+      try {
+        Reminders.move(r, { to: target });
+      } catch (e) {
+        // Fallback: recreate in the target list and remove the original.
+        const snapshot = reminderJson(r);
+        const copy = Reminders.Reminder({ name: snapshot.title, body: snapshot.notes || "" });
+        target.reminders.push(copy);
+        const due = safe(() => r.alldayDueDate()) || safe(() => r.dueDate());
+        if (due) applyDue(copy, snapshot.due);
+        safe(() => (copy.priority = r.priority()));
+        safe(() => (copy.flagged = r.flagged()));
+        Reminders.delete(r);
+        r = copy;
+      }
+    }
+    return { updated: reminderJson(r) };
+  },
+
+  delete_reminder(p) {
+    const r = findReminder(p.id);
+    const summary = reminderJson(r);
+    Reminders.delete(r);
+    return { deleted: summary };
+  },
+};
+
+// -------------------------------------------------------------------- notes
+
+const Notes = Application("Notes");
+
+function allFolders() {
+  const out = [];
+  const walk = (folders, account, prefix) => {
+    for (const f of folders) {
+      const name = f.name();
+      out.push({ folder: f, name, path: prefix ? prefix + "/" + name : name, account });
+      walk(safe(() => f.folders(), []), account, prefix ? prefix + "/" + name : name);
+    }
+  };
+  for (const acct of Notes.accounts()) walk(acct.folders(), acct.name(), "");
+  return out;
+}
+
+function findFolder(name) {
+  const folders = allFolders();
+  const hit = folders.find((f) => eqName(f.path, name)) || folders.find((f) => eqName(f.name, name));
+  if (!hit) fail("No notes folder named \"" + name + "\". Available: " + folders.map((f) => f.path).join(", "));
+  return hit.folder;
+}
+
+function defaultFolder() {
+  return safe(() => Notes.defaultAccount().defaultFolder()) || Notes.folders()[0];
+}
+
+function findNote(id) {
+  const n = Notes.notes.byId(id);
+  if (!safe(() => n.exists(), false)) fail("No note with id " + id);
+  return n;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+// Minimal plain text -> Notes HTML: "# " headings, "- "/"* " bullets, blank lines.
+function textToHtml(text) {
+  if (!text) return "";
+  const out = [];
+  let inList = false;
+  for (const raw of String(text).split(/\r?\n/)) {
+    const bullet = /^\s*[-*]\s+(.*)$/.exec(raw);
+    if (bullet) {
+      if (!inList) out.push("<ul>");
+      inList = true;
+      out.push("<li>" + escapeHtml(bullet[1]) + "</li>");
+      continue;
+    }
+    if (inList) out.push("</ul>");
+    inList = false;
+    const heading = /^#{1,3}\s+(.*)$/.exec(raw);
+    if (heading) out.push("<div><b>" + escapeHtml(heading[1]) + "</b></div>");
+    else if (raw.trim() === "") out.push("<div><br></div>");
+    else out.push("<div>" + escapeHtml(raw) + "</div>");
+  }
+  if (inList) out.push("</ul>");
+  return out.join("");
+}
+
+function noteHtml(title, body) {
+  return "<div><h1>" + escapeHtml(title) + "</h1></div>" + textToHtml(body);
+}
+
+function noteSummary(n, withSnippet) {
+  const locked = safe(() => n.passwordProtected(), false);
+  const summary = {
+    id: n.id(),
+    title: n.name(),
+    folder: safe(() => n.container().name()),
+    modified: iso(safe(() => n.modificationDate())),
+    locked,
+  };
+  if (withSnippet && !locked) {
+    const text = safe(() => n.plaintext(), "") || "";
+    summary.snippet = text.slice(0, 200);
+  }
+  return summary;
+}
+
+const noteActions = {
+  list_folders() {
+    return allFolders().map((f) => ({
+      name: f.path,
+      account: f.account,
+      notes: safe(() => f.folder.notes.length, null),
+    }));
+  },
+
+  search_notes(p) {
+    const limit = p.limit || 20;
+    const scope = p.folder ? findFolder(p.folder).notes : Notes.notes;
+    let spec = scope;
+    if (p.query) {
+      spec = p.search_body
+        ? scope.whose({ _or: [{ name: { _contains: p.query } }, { plaintext: { _contains: p.query } }] })
+        : scope.whose({ name: { _contains: p.query } });
+    }
+    const ids = safe(() => spec.id(), []);
+    const modified = safe(() => spec.modificationDate(), []);
+    const order = ids.map((id, i) => ({ id, m: modified[i] ? modified[i].getTime() : 0 }));
+    order.sort((a, b) => b.m - a.m);
+    const notes = [];
+    for (const { id } of order) {
+      if (notes.length >= limit) break;
+      const s = noteSummary(Notes.notes.byId(id), true);
+      if (s.folder === "Recently Deleted") continue;
+      notes.push(s);
+    }
+    return { count: ids.length, notes };
+  },
+
+  get_note(p) {
+    const n = findNote(p.id);
+    const s = noteSummary(n, false);
+    if (s.locked) return Object.assign(s, { body: null, message: "This note is locked with a password." });
+    return Object.assign(s, {
+      created: iso(safe(() => n.creationDate())),
+      body: safe(() => n.plaintext(), ""),
+      attachments: safe(() => n.attachments.length, 0),
+    });
+  },
+
+  create_note(p) {
+    const folder = p.folder ? findFolder(p.folder) : defaultFolder();
+    const n = Notes.Note({ body: noteHtml(p.title, p.body || "") });
+    folder.notes.push(n);
+    return { created: noteSummary(n, true) };
+  },
+
+  update_note(p) {
+    const n = findNote(p.id);
+    if (safe(() => n.passwordProtected(), false)) fail("This note is locked with a password.");
+    if (p.body !== undefined) {
+      n.body = noteHtml(p.title !== undefined ? p.title : n.name(), p.body);
+    } else if (p.title !== undefined) {
+      n.name = p.title;
+    }
+    if (p.append) n.body = n.body() + textToHtml(p.append);
+    if (p.folder !== undefined) Notes.move(n, { to: findFolder(p.folder) });
+    return { updated: noteSummary(n, true) };
+  },
+
+  delete_note(p) {
+    const n = findNote(p.id);
+    const summary = noteSummary(n, false);
+    Notes.delete(n);
+    return { deleted: summary };
+  },
+};
+
+// ----------------------------------------------------------------- dispatch
+
+const handlers = {
+  calendar: calendarActions,
+  reminders: reminderActions,
+  notes: noteActions,
+  system: {
+    ping() {
+      return { pong: true, info: agentInfo(), now: iso(new Date()) };
+    },
+  },
+};
+
+function dispatch(cmd) {
+  const app = handlers[cmd.app];
+  const fn = app && app[cmd.action];
+  if (!fn) fail("Unsupported action " + cmd.app + "." + cmd.action + " (agent " + AGENT_VERSION + ")");
+  return fn(cmd.params || {});
+}
+
+// Touch each app once so macOS asks for Automation permission right after install.
+function warmUp() {
+  for (const [name, f] of [
+    ["Calendar", () => Calendar.calendars.name()],
+    ["Reminders", () => Reminders.lists.name()],
+    ["Notes", () => Notes.folders.name()],
+  ]) {
+    try {
+      f();
+      log("access ok:", name);
+    } catch (e) {
+      log("access to", name, "failed:", e.message, "- allow it in System Settings > Privacy & Security > Automation");
+    }
+  }
+}
+
+function run() {
+  const raw = readFile(CONFIG_PATH);
+  if (!raw) fail("Missing config at " + CONFIG_PATH + " - run install.sh first");
+  const cfg = JSON.parse(raw);
+  const pollSeconds = cfg.poll_seconds || 2;
+  log("Apple MCP agent " + AGENT_VERSION + " starting");
+  warmUp();
+
+  let info = agentInfo();
+  let infoAt = Date.now();
+  let backoff = pollSeconds;
+
+  for (;;) {
+    if (Date.now() - infoAt > 10 * 60e3) {
+      info = agentInfo();
+      infoAt = Date.now();
+    }
+
+    let commands = [];
+    try {
+      commands = rpc(cfg, "agent_claim", { p_agent_token: cfg.agent_token, p_agent_info: info, p_limit: 5 }) || [];
+      backoff = pollSeconds;
+    } catch (e) {
+      log("poll failed:", e.message);
+      backoff = Math.min(backoff * 2, 60);
+    }
+
+    for (const cmd of commands) {
+      const started = Date.now();
+      let ok = true;
+      let result = null;
+      let error = null;
+      try {
+        result = dispatch(cmd);
+      } catch (e) {
+        ok = false;
+        error = e && e.message ? e.message : String(e);
+      }
+      log(cmd.app + "." + cmd.action, ok ? "ok" : "failed: " + error, "(" + (Date.now() - started) + "ms)");
+      try {
+        rpc(cfg, "agent_complete", {
+          p_agent_token: cfg.agent_token,
+          p_command_id: cmd.id,
+          p_ok: ok,
+          p_result: result,
+          p_error: error,
+        });
+      } catch (e) {
+        log("reporting result failed:", e.message);
+      }
+    }
+
+    if (!commands.length) delay(backoff);
+  }
+}
