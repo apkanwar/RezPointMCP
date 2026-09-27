@@ -42,7 +42,28 @@ When the Mac is offline, changes to Reminders and Notes (and Calendar, if it isn
 - **Dashboard:** the *Waiting for your Mac* section lists pending changes with a Cancel button.
 - **Enforcement:** expiry is decided in the database from the account's plan, so a client can't extend it.
 
-There's no billing yet. Upgrade an account manually with:
+### Billing (Stripe)
+
+Pro is sold through Stripe (currently the **MCP sandbox** account, in test mode):
+
+- **Upgrade to Pro** on the dashboard opens a Stripe Payment Link. The account id is passed as `client_reference_id` and the email is prefilled.
+- **Manage subscription** opens Stripe's hosted customer portal, where people can cancel (at the end of the period), update their card or see invoices.
+- **Webhook:** Stripe sends `checkout.session.completed` and `customer.subscription.created/updated/deleted` to `/api/stripe/webhook`. The app verifies the `Stripe-Signature` HMAC itself and calls `stripe_apply_event`.
+  - Events are idempotent by event id and ordered by event time.
+  - `active`, `trialing` and `past_due` mean Pro. Anything else means Free.
+  - On upgrade, changes already waiting stop expiring. On downgrade, they get 24 hours.
+- **No Stripe API key is needed.** The app only uses the webhook signing secret and the two public URLs:
+
+| Env var | Value |
+| --- | --- |
+| `STRIPE_WEBHOOK_SECRET` | signing secret of the webhook endpoint |
+| `STRIPE_PAYMENT_LINK_URL` | Pro Payment Link |
+| `STRIPE_PORTAL_URL` | customer portal login link |
+| `PRO_PRICE_LABEL` | optional, defaults to `US$4.99/month` |
+
+To test a purchase, use card `4242 4242 4242 4242` with any future expiry date and any CVC. To go live, create the same product, Payment Link, portal and webhook in live mode, then swap the three env vars.
+
+Accounts can still be switched manually, for example for comps:
 
 ```sql
 update public.accounts a set plan = 'pro'

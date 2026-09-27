@@ -155,3 +155,8 @@ select { padding: 7px 10px; border-radius: 10px; border: 1px solid var(--border)
 code { background: var(--code); border-radius: 6px; padding: 1px 5px; font: 13px ui-monospace, "SF Mono", Menlo, monospace; }
 .platforms { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
 .platforms li { background: var(--card); border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; font-size: 14px; }
+
+/* billing */
+.plan-card h2 { margin: 0; }
+.plan-card.plan-pro { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.ok-notice { background: var(--ok-bg); }

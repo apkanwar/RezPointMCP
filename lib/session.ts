@@ -7,6 +7,7 @@ const MAX_AGE = 30 * 24 * 3600;
 export type Connection = { id: string; client: string; connected_at: string; last_used_at: string | null };
 
 export type Overview = {
+  account_id: string;
   email: string;
   agent_configured: boolean;
   agent_last_seen: string | null;
@@ -17,6 +18,9 @@ export type Overview = {
   icloud_connected_at: string | null;
   time_zone: string | null;
   plan: "free" | "pro";
+  subscription_status: string | null;
+  subscription_period_end: string | null;
+  subscription_cancel_at_period_end: boolean;
 };
 
 export type QueueItem = { id: string; summary: string; queued_at: string; edited_at: string | null; expires_at: string | null };

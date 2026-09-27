@@ -3,13 +3,17 @@ import { redirect } from "next/navigation";
 import { originFromHeaders } from "@/lib/http";
 import { MCP_PATH } from "@/lib/oauth";
 import { accountQueue } from "@/lib/account-queue";
+import { PRO_PRICE_LABEL, portalUrl, upgradeUrl } from "@/lib/stripe";
 import { agentOnline, currentOverview, sessionToken } from "@/lib/session";
 import Dashboard from "./dashboard";
 
 export const metadata = { title: "Dashboard" };
 export const dynamic = "force-dynamic";
 
-export default async function DashboardPage() {
+type Props = { searchParams: Promise<{ upgraded?: string }> };
+
+export default async function DashboardPage({ searchParams }: Props) {
+  const justUpgraded = (await searchParams).upgraded === "1";
   const overview = await currentOverview();
   if (!overview) redirect("/login?next=/dashboard");
   const origin = originFromHeaders(await headers());
@@ -28,7 +32,16 @@ export default async function DashboardPage() {
           </button>
         </form>
       </div>
-      <Dashboard initial={{ ...overview, agent_online: agentOnline(overview), queue }} connectorUrl={`${origin}${MCP_PATH}`} />
+      <Dashboard
+        initial={{ ...overview, agent_online: agentOnline(overview), queue }}
+        connectorUrl={`${origin}${MCP_PATH}`}
+        billing={{
+          upgradeUrl: upgradeUrl(overview.account_id, overview.email),
+          portalUrl: portalUrl(overview.email),
+          priceLabel: PRO_PRICE_LABEL,
+          justUpgraded,
+        }}
+      />
     </main>
   );
 }

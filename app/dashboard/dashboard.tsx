@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import CopyField from "@/components/copy-field";
+import { prettyWhen } from "@/lib/actions";
 import type { Overview, QueueItem } from "@/lib/session";
 
 type Status = Overview & { agent_online: boolean; queue: QueueItem[] };
@@ -31,7 +32,17 @@ async function call(url: string, method: string) {
   return body;
 }
 
-export default function Dashboard({ initial, connectorUrl }: { initial: Status; connectorUrl: string }) {
+type Billing = { upgradeUrl: string | null; portalUrl: string | null; priceLabel: string; justUpgraded: boolean };
+
+export default function Dashboard({
+  initial,
+  connectorUrl,
+  billing,
+}: {
+  initial: Status;
+  connectorUrl: string;
+  billing: Billing;
+}) {
   const [status, setStatus] = useState<Status>(initial);
   const [installCommand, setInstallCommand] = useState<string | null>(null);
   const [personalUrl, setPersonalUrl] = useState<string | null>(null);
@@ -259,6 +270,8 @@ export default function Dashboard({ initial, connectorUrl }: { initial: Status; 
         </li>
       </ol>
 
+      <PlanCard status={status} billing={billing} />
+
       <section>
         <div className="step-title">
           <h2>Waiting for your Mac</h2>
@@ -305,12 +318,7 @@ export default function Dashboard({ initial, connectorUrl }: { initial: Status; 
             </ul>
           </>
         )}
-        {status.plan === "free" && (
-          <p className="hint">
-            <strong>Pro</strong> keeps changes waiting until your Mac is back, however long it&rsquo;s off. Upgrades are
-            coming soon.
-          </p>
-        )}
+
       </section>
 
       <section>
@@ -556,5 +564,60 @@ function TimeZoneRow({
       )}
       {error && <span className="error small">{error}</span>}
     </div>
+  );
+}
+
+function PlanCard({ status, billing }: { status: Status; billing: Billing }) {
+  const pro = status.plan === "pro";
+  const renews = status.subscription_period_end ? prettyWhen(status.subscription_period_end.slice(0, 10)) : null;
+  const waitingForWebhook = billing.justUpgraded && !pro;
+
+  return (
+    <section>
+      <div className={pro ? "card plan-card plan-pro" : "card plan-card"}>
+        <div className="row-between">
+          <div>
+            <div className="step-title">
+              <h2>{pro ? "Pro plan" : "Free plan"}</h2>
+              {pro && status.subscription_status === "past_due" && <span className="pill pill-warn">Payment issue</span>}
+              {pro && status.subscription_cancel_at_period_end && <span className="pill pill-warn">Cancels at period end</span>}
+            </div>
+            {pro ? (
+              <p className="muted">
+                Changes wait for your Mac for as long as it takes.
+                {renews && (status.subscription_cancel_at_period_end ? ` Pro ends on ${renews}.` : ` Renews on ${renews}.`)}
+              </p>
+            ) : (
+              <p className="muted">
+                Changes wait up to 24 hours for your Mac. <strong>Pro</strong> keeps them waiting until your Mac is back,
+                however long it&rsquo;s off, for {billing.priceLabel}.
+              </p>
+            )}
+          </div>
+          {pro
+            ? billing.portalUrl && (
+                <a className="btn btn-small" href={billing.portalUrl} target="_blank" rel="noreferrer">
+                  Manage subscription
+                </a>
+              )
+            : billing.upgradeUrl && (
+                <a className="btn btn-primary" href={billing.upgradeUrl}>
+                  Upgrade to Pro
+                </a>
+              )}
+        </div>
+        {waitingForWebhook && (
+          <p className="notice" style={{ marginTop: 12 }}>
+            Thanks! We&rsquo;re confirming your payment with Stripe. This page switches to Pro automatically in a few
+            seconds.
+          </p>
+        )}
+        {billing.justUpgraded && pro && (
+          <p className="notice ok-notice" style={{ marginTop: 12 }}>
+            You&rsquo;re on Pro. Thanks for upgrading!
+          </p>
+        )}
+      </div>
+    </section>
   );
 }
