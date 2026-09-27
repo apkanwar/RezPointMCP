@@ -223,7 +223,7 @@ export default async function SetupPage() {
         <details>
           <summary>What data do you keep?</summary>
           <p>
-            Your email, a hashed password, your time zone, and, if you connect iCloud, your Apple ID email and an
+            Your email (sign-in itself is handled by Clerk), your time zone, and, if you connect iCloud, your Apple ID email and an
             encrypted app-specific password. Calendar requests are sent to iCloud as Claude makes them and aren&rsquo;t
             stored. Requests for the Mac helper wait in a short queue and are deleted after 7 days. Your calendars,
             reminders and notes stay in your iCloud account.
