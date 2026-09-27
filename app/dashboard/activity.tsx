@@ -137,7 +137,7 @@ export default function ActivityPanel({ pro }: { pro: boolean }) {
                   >
                     Undo
                     <span className="pro-badge" aria-label="Pro feature">
-                      ★ PRO
+                      ★
                     </span>
                   </button>
                 ))}
