@@ -1,5 +1,5 @@
 {
-  "name": "apple-mcp",
+  "name": "rezpointmcp",
   "version": "0.1.0",
   "private": true,
   "description": "Remote MCP connector for Apple Calendar, Notes and Reminders",

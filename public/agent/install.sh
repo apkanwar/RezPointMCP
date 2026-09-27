@@ -1,24 +1,24 @@
 #!/bin/bash
-# Installs the Apple MCP agent as a per-user LaunchAgent.
+# Installs the RezPointMCP agent as a per-user LaunchAgent.
 # Usage: curl -fsSL <server>/agent/install.sh | bash -s -- <server-url> <agent-token>
 set -euo pipefail
 
 SERVER="${1:?usage: install.sh <server-url> <agent-token>}"
 TOKEN="${2:?usage: install.sh <server-url> <agent-token>}"
 SERVER="${SERVER%/}"
-LABEL="com.applemcp.agent"
-DIR="$HOME/Library/Application Support/AppleMCP"
+LABEL="com.rezpointmcp.agent"
+DIR="$HOME/Library/Application Support/RezPointMCP"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 
 if [[ "$(uname)" != "Darwin" ]]; then
-  echo "The Apple MCP agent only runs on macOS." >&2
+  echo "The RezPointMCP agent only runs on macOS." >&2
   exit 1
 fi
 case "$TOKEN" in amag_*) ;; *) echo "That doesn't look like an agent token (should start with amag_)." >&2; exit 1 ;; esac
 
 echo "→ Installing to $DIR"
 mkdir -p "$DIR" "$HOME/Library/LaunchAgents"
-curl -fsSL "$SERVER/agent/apple-agent.js" -o "$DIR/apple-agent.js"
+curl -fsSL "$SERVER/agent/rezpointmcp-agent.js" -o "$DIR/rezpointmcp-agent.js"
 
 CONFIG_JSON="$(curl -fsSL "$SERVER/api/agent/config")"
 umask 077
@@ -42,7 +42,7 @@ cat > "$PLIST" <<PLIST
     <string>/usr/bin/osascript</string>
     <string>-l</string>
     <string>JavaScript</string>
-    <string>$DIR/apple-agent.js</string>
+    <string>$DIR/rezpointmcp-agent.js</string>
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
@@ -53,6 +53,11 @@ cat > "$PLIST" <<PLIST
 </dict>
 </plist>
 PLIST
+
+# Replace any install under the previous name ("AppleMCP").
+launchctl bootout "gui/$(id -u)/com.applemcp.agent" 2>/dev/null || true
+rm -f "$HOME/Library/LaunchAgents/com.applemcp.agent.plist"
+rm -rf "$HOME/Library/Application Support/AppleMCP"
 
 # Start fresh log, (re)load the agent.
 : > "$DIR/agent.log"

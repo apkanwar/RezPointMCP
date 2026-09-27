@@ -8,7 +8,7 @@ import { addDays, dateInZone, formatInZone, isDateOnly, isValidTimeZone, parseIn
 export type ICloudCredentials = { appleId: string; password: string };
 
 const SERVER_URL = () => process.env.CALDAV_SERVER_URL ?? "https://caldav.icloud.com";
-const PRODID = "-//Apple MCP Connector//EN";
+const PRODID = "-//RezPointMCP//EN";
 
 export class ICloudAuthError extends Error {
   constructor() {

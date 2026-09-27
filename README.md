@@ -1,4 +1,4 @@
-# Apple MCP Connector
+# RezPointMCP
 
 A remote [Model Context Protocol](https://modelcontextprotocol.io) server that lets Claude (or any MCP client) read and update **Apple Calendar**, **Reminders** and **Notes** from a plain-language prompt, for example:
 
@@ -90,7 +90,7 @@ Open the site and follow **/setup**. In short:
 2. **Connect your Apple account** on the dashboard:
    - **iCloud Calendar (no Mac):** create an app-specific password at account.apple.com (*Sign-In and Security → App-Specific Passwords*), then enter it with your Apple ID. It's checked against iCloud and stored encrypted.
    - **Mac helper (optional, adds Reminders and Notes):** click **Get install command**, paste it into Terminal, and click **OK** when macOS asks whether *osascript* may control Calendar, Reminders and Notes.
-3. **Add the connector in Claude:** *Settings → Connectors → Add custom connector*, URL `https://<app>/api/mcp`. Claude opens a sign-in window. Sign in and click **Allow**.
+3. **Add the connector in Claude:** *Settings → Connectors → Add custom connector*, name it **RezPointMCP**, URL `https://mcp.rezpoint.xyz/api/mcp`. Claude opens a sign-in window. Sign in and click **Allow**.
 4. Ask Claude something like "What's on my calendar tomorrow?"
 
 For MCP clients without OAuth, the dashboard's *Advanced* section creates a private connector URL (`/api/mcp/amcp_…`).

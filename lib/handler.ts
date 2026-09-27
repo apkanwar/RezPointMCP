@@ -51,7 +51,7 @@ export async function handleMcp(req: Request, token: string | undefined) {
   const ctx = toolContext(row, token, originOf(req));
 
   const handler = createMcpHandler((server) => registerAppleTools(server, ctx), {
-    serverInfo: { name: "apple-mcp", version: "0.2.0" },
+    serverInfo: { name: "rezpointmcp", version: "0.3.0" },
     instructions: INSTRUCTIONS,
   });
   const res = await handler(req);

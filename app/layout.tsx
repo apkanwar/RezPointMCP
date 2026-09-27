@@ -6,8 +6,8 @@ import SiteHeader from "@/components/site-header";
 import "./globals.css";
 
 export const metadata = {
-  title: { default: "Apple MCP Connector", template: "%s · Apple MCP" },
-  description: "Let Claude manage your Apple Calendar, Reminders and Notes.",
+  title: { default: "RezPointMCP", template: "%s · RezPointMCP" },
+  description: "RezPointMCP lets Claude manage your Apple Calendar, Reminders and Notes.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

@@ -1,17 +1,17 @@
-// Apple MCP agent: runs on the user's Mac (osascript -l JavaScript), polls the
+// RezPointMCP agent: runs on the user's Mac (osascript -l JavaScript), polls the
 // command queue in Supabase and executes Calendar / Reminders / Notes actions.
 //
-// Config: ~/Library/Application Support/AppleMCP/config.json
+// Config: ~/Library/Application Support/RezPointMCP/config.json
 //   { "supabase_url", "supabase_key", "agent_token", "poll_seconds" }
 
 ObjC.import("Foundation");
 
-const AGENT_VERSION = "0.1.0";
+const AGENT_VERSION = "0.2.0";
 const sys = Application.currentApplication();
 sys.includeStandardAdditions = true;
 
 const HOME = ObjC.unwrap($.NSHomeDirectory());
-const DIR = HOME + "/Library/Application Support/AppleMCP";
+const DIR = HOME + "/Library/Application Support/RezPointMCP";
 const CONFIG_PATH = DIR + "/config.json";
 const BODY_PATH = DIR + "/.request.json";
 
@@ -605,7 +605,7 @@ function run() {
   if (!raw) fail("Missing config at " + CONFIG_PATH + " - run install.sh first");
   const cfg = JSON.parse(raw);
   const pollSeconds = cfg.poll_seconds || 2;
-  log("Apple MCP agent " + AGENT_VERSION + " starting");
+  log("RezPointMCP agent " + AGENT_VERSION + " starting");
   warmUp();
 
   let info = agentInfo();

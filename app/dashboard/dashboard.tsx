@@ -239,7 +239,7 @@ export default function Dashboard({
                 In Claude, open <strong>Settings → Connectors</strong> and click <strong>Add custom connector</strong>.
               </li>
               <li>
-                Name it <strong>Apple</strong> and paste this URL:
+                Name it <strong>RezPointMCP</strong> and paste this URL:
                 <CopyField value={connectorUrl} />
               </li>
               <li>

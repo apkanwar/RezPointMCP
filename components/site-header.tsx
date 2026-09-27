@@ -7,7 +7,7 @@ export default function SiteHeader() {
       <div className="header-inner">
         <Link href="/" className="brand">
           <span className="brand-mark" aria-hidden />
-          Apple MCP
+          RezPointMCP
         </Link>
         <nav>
           <Link href="/setup">Setup guide</Link>

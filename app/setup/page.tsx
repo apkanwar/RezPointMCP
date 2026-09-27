@@ -126,7 +126,7 @@ export default async function SetupPage() {
                 Click <strong>Add custom connector</strong>.
               </li>
               <li>
-                Name it <strong>Apple</strong> and paste this URL:
+                Name it <strong>RezPointMCP</strong> and paste this URL:
                 <CopyField value={connectorUrl} />
               </li>
               <li>
@@ -144,7 +144,7 @@ export default async function SetupPage() {
           <div className="step-num">4</div>
           <div className="step-body">
             <h2>Try it</h2>
-            <p>Start a new chat, make sure the Apple connector is switched on in the tools menu, then ask something like:</p>
+            <p>Start a new chat, make sure the RezPointMCP connector is switched on in the tools menu, then ask something like:</p>
             <ul className="examples">
               <li>&ldquo;What&rsquo;s on my calendar tomorrow?&rdquo;</li>
               <li>&ldquo;Add lunch with Sam on Friday at noon and remind me Thursday to book a table.&rdquo;</li>

@@ -1,8 +1,12 @@
 #!/bin/bash
-# Stops and removes the Apple MCP agent.
+# Stops and removes the RezPointMCP agent (and any older "AppleMCP" install).
 set -euo pipefail
-LABEL="com.applemcp.agent"
+LABEL="com.rezpointmcp.agent"
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 rm -f "$HOME/Library/LaunchAgents/$LABEL.plist"
+rm -rf "$HOME/Library/Application Support/RezPointMCP"
+# Older installs used the previous name.
+launchctl bootout "gui/$(id -u)/com.applemcp.agent" 2>/dev/null || true
+rm -f "$HOME/Library/LaunchAgents/com.applemcp.agent.plist"
 rm -rf "$HOME/Library/Application Support/AppleMCP"
-echo "✓ Apple MCP agent removed."
+echo "✓ RezPointMCP agent removed."
