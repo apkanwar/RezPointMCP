@@ -18,7 +18,7 @@ export class ICloudAuthError extends Error {
   }
 }
 
-function basicAuth(c: ICloudCredentials) {
+export function basicAuth(c: ICloudCredentials) {
   return `Basic ${Buffer.from(`${c.appleId}:${c.password}`).toString("base64")}`;
 }
 
@@ -57,6 +57,24 @@ export async function verifyICloud(c: ICloudCredentials) {
   const { calendars } = await connect(c);
   return calendars.map(calendarName);
 }
+
+// ------------------------------------------------------------------- undo
+
+/** How to reverse an iCloud Calendar change (stored in the activity log). */
+export type CalendarUndo =
+  | { kind: "delete"; url: string }
+  | { kind: "restore"; url: string; data: string }
+  | { kind: "recreate"; calendar_url: string; filename: string; data: string };
+
+/** Undo data rides on action results under a symbol key, so JSON output to Claude never includes it. */
+export const UNDO = Symbol("undo");
+export type WithUndo<T> = T & { [UNDO]?: CalendarUndo };
+
+function withUndo<T extends object>(value: T, undo: CalendarUndo): WithUndo<T> {
+  return Object.assign(value, { [UNDO]: undo });
+}
+
+export type Attendee = { email: string; name?: string };
 
 // --------------------------------------------------------------- iCalendar
 
@@ -101,7 +119,20 @@ export type EventOut = {
   location: string | null;
   notes: string | null;
   recurring: boolean;
+  attendees?: { email: string; name: string | null; status: string }[];
 };
+
+function attendeesOf(item: ICAL.Component) {
+  const list = item.getAllProperties("attendee").map((p) => {
+    const value = String(p.getFirstValue() ?? "");
+    return {
+      email: value.replace(/^mailto:/i, ""),
+      name: (p.getParameter("cn") as string | undefined) ?? null,
+      status: String(p.getParameter("partstat") ?? "NEEDS-ACTION").toLowerCase().replace("needs-action", "invited"),
+    };
+  });
+  return list.length ? list : undefined;
+}
 
 function eventOut(
   url: string,
@@ -125,6 +156,7 @@ function eventOut(
     location: textProp(item, "location"),
     notes: textProp(item, "description"),
     recurring,
+    attendees: attendeesOf(item),
   };
 }
 
@@ -176,6 +208,36 @@ function setText(comp: ICAL.Component, name: string, value: string | undefined) 
   if (value === undefined) return;
   comp.removeAllProperties(name);
   if (value !== "") comp.addPropertyWithValue(name, value);
+}
+
+/** Replace the guest list; keeps each existing guest's reply status. */
+function setAttendees(comp: ICAL.Component, organizer: string, attendees: Attendee[] | undefined) {
+  if (attendees === undefined) return;
+  const previous = new Map(
+    comp.getAllProperties("attendee").map((p) => [String(p.getFirstValue()).replace(/^mailto:/i, "").toLowerCase(), p]),
+  );
+  comp.removeAllProperties("attendee");
+  if (!attendees.length) {
+    comp.removeAllProperties("organizer");
+    return;
+  }
+  if (!comp.hasProperty("organizer")) {
+    const org = comp.addPropertyWithValue("organizer", `mailto:${organizer}`);
+    org.setParameter("cn", organizer);
+  }
+  for (const a of attendees) {
+    const email = a.email.trim();
+    const old = previous.get(email.toLowerCase());
+    if (old) {
+      comp.addProperty(old);
+      continue;
+    }
+    const prop = comp.addPropertyWithValue("attendee", `mailto:${email}`);
+    if (a.name) prop.setParameter("cn", a.name);
+    prop.setParameter("role", "REQ-PARTICIPANT");
+    prop.setParameter("partstat", "NEEDS-ACTION");
+    prop.setParameter("rsvp", "TRUE");
+  }
 }
 
 function touch(comp: ICAL.Component) {
@@ -295,6 +357,7 @@ export const icloudCalendar = {
       notes?: string;
       url?: string;
       alert_minutes_before?: number;
+      attendees?: Attendee[];
     },
   ) {
     const tz = ctx.timeZone;
@@ -325,6 +388,7 @@ export const icloudCalendar = {
     setText(vevent, "location", p.location);
     setText(vevent, "description", p.notes);
     setText(vevent, "url", p.url);
+    setAttendees(vevent, ctx.creds.appleId, p.attendees);
     if (typeof p.alert_minutes_before === "number") {
       const alarm = new ICAL.Component("valarm");
       alarm.addPropertyWithValue("action", "DISPLAY");
@@ -342,7 +406,7 @@ export const icloudCalendar = {
       "creating the event",
     );
     const url = new URL(filename, cal.url.endsWith("/") ? cal.url : `${cal.url}/`).toString();
-    return { created: summarize(url, cal, vevent, tz) };
+    return withUndo({ created: summarize(url, cal, vevent, tz) }, { kind: "delete", url });
   },
 
   async update_event(
@@ -356,11 +420,13 @@ export const icloudCalendar = {
       location?: string;
       notes?: string;
       url?: string;
+      attendees?: Attendee[];
     },
   ) {
     const tz = ctx.timeZone;
     const s = await connect(ctx.creds);
     const { cal, obj, vcal, master } = await loadObject(s, p.id);
+    const before = obj.data as string;
     const event = new ICAL.Event(master);
     const wasAllDay = event.startDate.isDate;
     const allDay = p.all_day ?? (p.start ? isDateOnly(p.start) || (wasAllDay && !p.start.includes("T")) : wasAllDay);
@@ -369,6 +435,7 @@ export const icloudCalendar = {
     setText(master, "location", p.location);
     setText(master, "description", p.notes);
     setText(master, "url", p.url);
+    setAttendees(master, ctx.creds.appleId, p.attendees);
 
     if (p.start !== undefined || p.end !== undefined || p.all_day !== undefined) {
       const oldDuration = event.duration;
@@ -408,7 +475,7 @@ export const icloudCalendar = {
       await s.client.updateCalendarObject({ calendarObject: { url: obj.url, etag: obj.etag, data: vcal.toString() } }),
       "saving the event",
     );
-    return { updated: summarize(obj.url, cal, master, tz) };
+    return withUndo({ updated: summarize(obj.url, cal, master, tz) }, { kind: "restore", url: obj.url, data: before });
   },
 
   async delete_event(ctx: CalendarContext, p: { id: string }) {
@@ -416,7 +483,57 @@ export const icloudCalendar = {
     const { cal, obj, master } = await loadObject(s, p.id);
     const summary = summarize(obj.url, cal, master, ctx.timeZone);
     await ensureOk(await s.client.deleteCalendarObject({ calendarObject: { url: obj.url, etag: obj.etag } }), "deleting the event");
-    return { deleted: summary };
+    const filename = decodeURIComponent(obj.url.split("/").filter(Boolean).pop() ?? `${crypto.randomUUID()}.ics`);
+    return withUndo({ deleted: summary }, { kind: "recreate", calendar_url: cal.url, filename, data: obj.data as string });
+  },
+
+  /** Reverse an earlier change using the data saved in the activity log. */
+  async undo(ctx: CalendarContext, u: CalendarUndo) {
+    const s = await connect(ctx.creds);
+    if (u.kind === "delete") {
+      let loaded;
+      try {
+        loaded = await loadObject(s, u.url);
+      } catch {
+        return { undone: "The event was already gone." };
+      }
+      const summary = summarize(loaded.obj.url, loaded.cal, loaded.master, ctx.timeZone);
+      await ensureOk(
+        await s.client.deleteCalendarObject({ calendarObject: { url: loaded.obj.url, etag: loaded.obj.etag } }),
+        "removing the event",
+      );
+      return { undone: `Removed "${summary.title}".` };
+    }
+
+    if (u.kind === "restore") {
+      const current = await loadObject(s, u.url);
+      const vcal = ICAL.Component.fromString(u.data);
+      registerTimezones(vcal);
+      const master = vcal.getAllSubcomponents("vevent").find((v) => !v.hasProperty("recurrence-id"));
+      if (!master) throw new Error("The saved version of this event is unreadable.");
+      // Put the old details back as a newer revision so other devices accept it.
+      const seq = Number(current.master.getFirstPropertyValue("sequence") ?? 0);
+      master.removeAllProperties("sequence");
+      master.addPropertyWithValue("sequence", seq + 1);
+      touch(master);
+      await ensureOk(
+        await s.client.updateCalendarObject({
+          calendarObject: { url: current.obj.url, etag: current.obj.etag, data: vcal.toString() },
+        }),
+        "restoring the event",
+      );
+      return { undone: `Restored "${summarize(current.obj.url, current.cal, master, ctx.timeZone).title}" to how it was.` };
+    }
+
+    const cal = s.calendars.find((c) => c.url === u.calendar_url);
+    if (!cal) throw new Error("The calendar this event was in no longer exists.");
+    await ensureOk(
+      await s.client.createCalendarObject({ calendar: cal, iCalString: u.data, filename: u.filename }),
+      "restoring the event",
+    );
+    const vcal = ICAL.Component.fromString(u.data);
+    const title = vcal.getFirstSubcomponent("vevent")?.getFirstPropertyValue("summary");
+    return { undone: `Brought back "${typeof title === "string" ? title : "the event"}".` };
   },
 };
 

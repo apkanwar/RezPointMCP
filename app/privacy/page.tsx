@@ -23,15 +23,26 @@ export default function PrivacyPage() {
             Clerk. We never see your password.
           </li>
           <li>
-            <strong>iCloud Calendar connection (optional):</strong> your Apple ID email and an app-specific password, which
-            we encrypt (AES-256-GCM) before storing. It is used only to read and change your calendars when you ask Claude
-            to. You can disconnect it on your dashboard or revoke it at account.apple.com at any time.
+            <strong>iCloud connection (optional):</strong> your Apple ID email and an app-specific password, which we
+            encrypt (AES-256-GCM) before storing. It is used only to read and change your calendars and contacts when you
+            ask Claude to. Contacts are looked up at that moment and never stored by us. You can disconnect it on your
+            dashboard or revoke it at account.apple.com at any time.
           </li>
           <li>
             <strong>Requests for the Mac helper (optional):</strong> when Claude changes Reminders or Notes, the request
             (for example &ldquo;add reminder: call the bank, due Friday&rdquo;) waits in a queue until your Mac picks it up,
             along with the result. Finished requests are deleted after 7 days. Waiting requests expire after 24 hours
             on the Free plan, or stay until your Mac comes back on the Pro plan.
+          </li>
+          <li>
+            <strong>Activity log:</strong> a short description of each change Claude made through RezPointMCP (for
+            example &ldquo;Add event Lunch with Sam on Fri at 12:00 PM&rdquo;), when it happened, and, for iCloud Calendar
+            changes, a copy of the event so it can be undone. It powers the Activity tab and Undo. Entries are deleted
+            after 30 days.
+          </li>
+          <li>
+            <strong>Usage count:</strong> how many changes you made each month, to apply the Free plan&rsquo;s monthly
+            allowance.
           </li>
           <li>
             <strong>Settings:</strong> your time zone, your plan, and basic details about your Mac helper (computer name,
@@ -53,7 +64,10 @@ export default function PrivacyPage() {
 
         <h2>What We Don&rsquo;t Collect</h2>
         <ul>
-          <li>We don&rsquo;t copy or keep your calendars, reminders or notes. They stay in your iCloud account and on your devices.</li>
+          <li>
+            We don&rsquo;t copy or keep your calendars, reminders, notes or contacts. They stay in your iCloud account and
+            on your devices. The activity log above only covers changes made through RezPointMCP.
+          </li>
           <li>We don&rsquo;t sell your data or use it for advertising.</li>
           <li>We don&rsquo;t read your conversations with Claude. We only receive the specific actions Claude asks us to perform.</li>
         </ul>
@@ -90,7 +104,8 @@ export default function PrivacyPage() {
             <strong>Stripe</strong>: payments
           </li>
           <li>
-            <strong>Apple iCloud</strong>: receives your calendar requests when you connect iCloud Calendar
+            <strong>Apple iCloud</strong>: receives your calendar and contacts requests when you connect iCloud. When you
+            ask Claude to invite people to an event, iCloud emails them the invitation from your Apple ID
           </li>
         </ul>
 
@@ -104,6 +119,7 @@ export default function PrivacyPage() {
         <ul>
           <li>Disconnect iCloud, the Mac helper, or any connected app from your dashboard at any time.</li>
           <li>Cancel queued requests from your dashboard before they run.</li>
+          <li>See recent changes in the Activity tab. To have your activity log deleted sooner, email us.</li>
           <li>Manage or cancel your subscription through the Stripe customer portal linked on your dashboard.</li>
           <li>
             To get a copy of your data or delete your account, email <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.

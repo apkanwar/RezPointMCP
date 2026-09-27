@@ -10,7 +10,7 @@ import Dashboard, { type Tab } from "./dashboard";
 export const metadata = { title: "Dashboard" };
 export const dynamic = "force-dynamic";
 
-const TABS: Tab[] = ["setup", "queue", "apps", "faq"];
+const TABS: Tab[] = ["setup", "queue", "activity", "apps", "faq"];
 const APPLE_MAIL = /@(icloud|me|mac)\.com$/i;
 
 type Props = { searchParams: Promise<{ upgraded?: string; tab?: string }> };

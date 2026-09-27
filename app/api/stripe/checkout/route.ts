@@ -1,6 +1,6 @@
 import { json, isSameOrigin, originOf } from "@/lib/http";
 import { currentOverview } from "@/lib/session";
-import { createProCheckout, embeddedCheckoutConfig } from "@/lib/stripe";
+import { type BillingInterval, createProCheckout, embeddedCheckoutConfig } from "@/lib/stripe";
 
 // Starts an in-page Stripe Checkout for Pro and returns its client secret.
 export async function POST(req: Request) {
@@ -9,6 +9,8 @@ export async function POST(req: Request) {
   const overview = await currentOverview();
   if (!overview) return json({ error: "Not signed in" }, { status: 401 });
   if (overview.plan === "pro") return json({ error: "You're already on Pro" }, { status: 409 });
+  const body = (await req.json().catch(() => ({}))) as { interval?: unknown };
+  const interval: BillingInterval = body.interval === "year" ? "year" : "month";
 
   try {
     const clientSecret = await createProCheckout({
@@ -16,6 +18,7 @@ export async function POST(req: Request) {
       email: overview.email,
       customer: null,
       returnUrl: `${originOf(req)}/dashboard?upgraded=1`,
+      interval,
     });
     return json({ client_secret: clientSecret });
   } catch (err) {

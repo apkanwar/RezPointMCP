@@ -1,9 +1,20 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { type MacApp, isRead, schemaFor, schemas, summarize } from "./actions";
-import { type CalendarContext, ICloudAuthError, icloudCalendar } from "./icloud";
+import {
+  type ActivityApp,
+  activityForUndo,
+  consumeChange,
+  limitMessage,
+  listActivity,
+  markUndone,
+  recordActivity,
+} from "./activity";
+import { findFreeSlots } from "./free-time";
+import { type CalendarContext, type CalendarUndo, ICloudAuthError, UNDO, icloudCalendar } from "./icloud";
+import { icloudContacts, resolveAttendees } from "./icloud-contacts";
 import { type QueuedCommand, cancelQueued, getCommand, listQueue, runOnMac, updateQueued } from "./queue";
-import { formatInZone } from "./tz";
+import { addDays, formatInZone } from "./tz";
 
 /** Everything a tool call needs to know about the account, resolved once per request. */
 export type ToolContext = {
@@ -27,6 +38,35 @@ const QUEUE_POLICY = {
 };
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
+
+const PRO_QUEUE_NOTE = "RezPoint Pro keeps changes waiting until the Mac is back.";
+
+/** Count a change against the monthly allowance. Returns an error result when Free is used up. */
+async function guardChange(ctx: ToolContext): Promise<ToolResult | null> {
+  try {
+    const usage = await consumeChange(ctx.token);
+    if (usage && usage.allowed === false) return text(limitMessage(usage, ctx.origin), true);
+  } catch (err) {
+    console.error("usage_consume", err);
+  }
+  return null;
+}
+
+/** Log an iCloud change for the Activity tab, with undo data when there is some. Never fails the tool. */
+async function logChange(ctx: ToolContext, app: ActivityApp, action: string, params: Record<string, unknown>, result: unknown) {
+  try {
+    const out = (result ?? {}) as Record<string | symbol, unknown>;
+    const item = (out.created ?? out.updated ?? out.deleted) as { title?: string; name?: string } | undefined;
+    const title = item?.title ?? item?.name;
+    const undo = (out[UNDO] as CalendarUndo | undefined) ?? null;
+    await recordActivity(ctx.token, app, action, { ...dropUndefined(params), ...(title ? { _title: title } : {}) }, undo);
+  } catch (err) {
+    console.error("activity_record", err);
+  }
+}
+
+const icloudAuthMessage = (ctx: ToolContext) =>
+  `iCloud rejected the saved app-specific password (it may have been revoked). Ask the user to reconnect iCloud at ${ctx.origin}/dashboard.`;
 
 function text(value: unknown, isError = false): ToolResult {
   const body = typeof value === "string" ? value : JSON.stringify(value, null, 2);
@@ -84,12 +124,21 @@ async function onMac(ctx: ToolContext, app: MacApp, action: string, params: Reco
     });
   }
 
+  if (!read) {
+    const blocked = await guardChange(ctx);
+    if (blocked) return blocked;
+  }
+
   const cmd = await runOnMac(ctx.token, app, action, dropUndefined(params), { isRead: read, wait: online });
   switch (cmd.status) {
     case "succeeded":
       return text("result" in cmd && cmd.result != null ? cmd.result : { ok: true });
-    case "failed":
     case "expired":
+      return text(
+        `This change expired before the Mac came back online.${ctx.plan === "free" ? ` ${PRO_QUEUE_NOTE}` : ""}`,
+        true,
+      );
+    case "failed":
     case "cancelled":
       return text(`The Mac helper reported an error: ${("error" in cmd && cmd.error) || cmd.status}`, true);
     default:
@@ -101,7 +150,7 @@ async function onMac(ctx: ToolContext, app: MacApp, action: string, params: Reco
         queue_id: cmd.id,
         message: online
           ? "The Mac is online and working on it; it should apply in a moment."
-          : `The user's Mac is offline. This change will apply automatically when it's back. ${QUEUE_POLICY[ctx.plan]}`,
+          : `The user's Mac is offline. This change will apply automatically when it's back. ${QUEUE_POLICY[ctx.plan]}${ctx.plan === "free" ? ` ${PRO_QUEUE_NOTE}` : ""}`,
         expires_at: cmd.expires_at ? formatInZone(new Date(cmd.expires_at), ctx.timeZone) : "never",
         queued_changes: await queueView(ctx),
         hint: EDIT_HINT,
@@ -112,23 +161,65 @@ async function onMac(ctx: ToolContext, app: MacApp, action: string, params: Reco
 type CalendarAction = keyof typeof icloudCalendar;
 
 /** Calendar goes straight to iCloud when connected, otherwise to the Mac helper. */
-async function calendar(ctx: ToolContext, action: CalendarAction, params: Record<string, unknown>) {
+async function calendar(ctx: ToolContext, action: Exclude<CalendarAction, "undo">, params: Record<string, unknown>) {
+  const read = isRead("calendar", action);
+  let payload = params;
+
+  if (Array.isArray(params.attendees)) {
+    if (!ctx.icloud) {
+      return text(
+        `Inviting guests needs iCloud Calendar (Apple's Mac scripting can't send invitations). Connect iCloud at ${ctx.origin}/dashboard, or leave out attendees.`,
+        true,
+      );
+    }
+    try {
+      const { attendees, problems } = await resolveAttendees(ctx.icloud, params.attendees as string[]);
+      if (problems.length) return text(`Couldn't work out every guest: ${problems.join(" ")}`, true);
+      payload = { ...params, attendees };
+    } catch (err) {
+      if (err instanceof ICloudAuthError) return text(icloudAuthMessage(ctx), true);
+      return text(`Couldn't look up guests in iCloud Contacts: ${(err as Error).message}`, true);
+    }
+  }
+
   if (!ctx.icloud) {
     if (ctx.icloudError && !ctx.agent.configured) return text(ctx.icloudError, true);
     return onMac(ctx, "calendar", action, params);
   }
+  if (!read) {
+    const blocked = await guardChange(ctx);
+    if (blocked) return blocked;
+  }
   try {
     const fn = icloudCalendar[action] as (c: CalendarContext, p: Record<string, unknown>) => Promise<unknown>;
-    return text(await fn({ creds: ctx.icloud, timeZone: ctx.timeZone }, dropUndefined(params)));
+    const result = await fn({ creds: ctx.icloud, timeZone: ctx.timeZone }, dropUndefined(payload));
+    if (!read) await logChange(ctx, "calendar", action, params, result);
+    return text(result);
   } catch (err) {
-    if (err instanceof ICloudAuthError) {
-      return text(
-        `iCloud rejected the saved app-specific password (it may have been revoked). Ask the user to reconnect iCloud at ${ctx.origin}/dashboard.`,
-        true,
-      );
-    }
+    if (err instanceof ICloudAuthError) return text(icloudAuthMessage(ctx), true);
     return text(`iCloud Calendar error: ${(err as Error).message}`, true);
   }
+}
+
+/** The day before a date or date-time, as a date (so earlier-starting events are included). */
+function dayBefore(value: string) {
+  return addDays(value.slice(0, 10), -1);
+}
+
+/** Events in a range from iCloud or the Mac helper, for free-time search. */
+async function busyEvents(ctx: ToolContext, start: string, end: string, calendars?: string[]) {
+  const wanted = calendars?.map((c) => c.trim().toLowerCase());
+  const keep = (e: { calendar?: string }) => !wanted?.length || wanted.includes(String(e.calendar ?? "").toLowerCase());
+  if (ctx.icloud) {
+    const res = await icloudCalendar.list_events({ creds: ctx.icloud, timeZone: ctx.timeZone }, { start, end, limit: 2000 });
+    return res.events.filter(keep);
+  }
+  if (!ctx.agent.configured) throw new Error(`Calendar isn't connected yet. Set it up at ${ctx.origin}/dashboard`);
+  if (!agentOnline(ctx)) throw new Error("The user's Mac is offline and iCloud Calendar isn't connected, so the calendar can't be read right now.");
+  const cmd = await runOnMac(ctx.token, "calendar", "list_events", { start, end, limit: 2000 }, { isRead: true, wait: true });
+  if (cmd.status !== "succeeded" || !("result" in cmd)) throw new Error("The Mac didn't answer in time. Try again in a moment.");
+  const events = ((cmd.result as { events?: { start: string; end: string; all_day: boolean; calendar?: string }[] }).events ?? []);
+  return events.filter(keep);
 }
 
 const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false } as const;
@@ -162,10 +253,16 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
             : "not connected",
         reminders: macApps,
         notes: macApps,
+        contacts: ctx.icloud ? "available (iCloud)" : "needs iCloud (connect on the dashboard)",
+        invitations: ctx.icloud ? "available: add attendees to events" : "need iCloud Calendar",
         time_zone: ctx.timeZone,
         time_zone_source: ctx.timeZoneSource,
         local_now: formatInZone(new Date(), ctx.timeZone),
         plan: ctx.plan,
+        plan_limits:
+          ctx.plan === "pro"
+            ? "Pro: unlimited changes, queue never expires, 30-day history with undo."
+            : "Free: 200 changes a month (lookups are free), 7-day history. Pro adds unlimited changes, a queue that never expires and undo.",
         queue_policy: QUEUE_POLICY[ctx.plan],
         queued_changes: queued.length,
         mac_helper: ctx.agent.configured
@@ -330,6 +427,197 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
       annotations: destructive,
     },
     async (args) => calendar(ctx, "delete_event", args),
+  );
+
+  server.registerTool(
+    "calendar_find_free_time",
+    {
+      title: "Find free time",
+      description:
+        "Find open time slots in the user's calendars, e.g. 'when am I free for an hour on Thursday?'. Looks at all calendars (or the ones named) within working hours on weekdays by default. All-day events such as birthdays don't block time unless count_all_day is set.",
+      inputSchema: z.object({
+        start: z.string().describe("Search from (date or date-time, user's time zone)."),
+        end: z.string().describe("Search until (date or date-time). A date means the start of that day."),
+        duration_minutes: z.number().int().min(5).max(24 * 60).describe("How long the free slot must be."),
+        day_start: z.string().optional().describe('Earliest time of day, e.g. "09:00" (default).'),
+        day_end: z.string().optional().describe('Latest time of day, e.g. "18:00" (default).'),
+        include_weekends: z.boolean().optional(),
+        count_all_day: z.boolean().optional().describe("Treat all-day events as busy."),
+        calendars: z.array(z.string()).optional().describe("Only consider these calendars (by name)."),
+        limit: z.number().int().min(1).max(50).optional().describe("Most slots to return (default 10)."),
+      }),
+      annotations: readOnly,
+    },
+    async ({ calendars, ...input }) => {
+      try {
+        // Look a day back so events that started before the window still count.
+        const events = await busyEvents(ctx, dayBefore(input.start), input.end, calendars);
+        return text(findFreeSlots(events, input, ctx.timeZone));
+      } catch (err) {
+        if (err instanceof ICloudAuthError) return text(icloudAuthMessage(ctx), true);
+        return text((err as Error).message, true);
+      }
+    },
+  );
+
+  // -------------------------------------------------------------- contacts
+  const needContacts = () =>
+    text(
+      `Contacts work through iCloud. Connect iCloud (app-specific password) at ${ctx.origin}/dashboard to look up and add contacts.`,
+      true,
+    );
+
+  server.registerTool(
+    "contacts_search",
+    {
+      title: "Search contacts",
+      description:
+        "Find people in the user's iCloud Contacts by name, email, company or phone number. Use it to get someone's email before inviting them to an event.",
+      inputSchema: z.object({
+        query: z.string().describe("Name, email, company or part of a phone number."),
+        limit: z.number().int().min(1).max(50).optional(),
+      }),
+      annotations: readOnly,
+    },
+    async (args) => {
+      if (!ctx.icloud) return needContacts();
+      try {
+        return text(await icloudContacts.search(ctx.icloud, args));
+      } catch (err) {
+        if (err instanceof ICloudAuthError) return text(icloudAuthMessage(ctx), true);
+        return text(`iCloud Contacts error: ${(err as Error).message}`, true);
+      }
+    },
+  );
+
+  const contactFields = {
+    first_name: z.string().optional(),
+    last_name: z.string().optional(),
+    organization: z.string().optional(),
+    birthday: z.string().optional().describe('YYYY-MM-DD, or --MM-DD when the year is unknown.'),
+    notes: z.string().optional(),
+  };
+
+  server.registerTool(
+    "contacts_create",
+    {
+      title: "Add contact",
+      description: "Add a person to the user's iCloud Contacts. Search first to avoid duplicates.",
+      inputSchema: z.object({
+        ...contactFields,
+        emails: z.array(z.string()).optional(),
+        phones: z.array(z.string()).optional(),
+      }),
+      annotations: write,
+    },
+    async (args) => {
+      if (!ctx.icloud) return needContacts();
+      if (!args.first_name && !args.last_name && !args.organization) {
+        return text("Give the contact a name or a company.", true);
+      }
+      const blocked = await guardChange(ctx);
+      if (blocked) return blocked;
+      try {
+        const result = await icloudContacts.create(ctx.icloud, args);
+        await logChange(ctx, "contacts", "create", args, { created: result.created });
+        return text(result);
+      } catch (err) {
+        if (err instanceof ICloudAuthError) return text(icloudAuthMessage(ctx), true);
+        return text(`iCloud Contacts error: ${(err as Error).message}`, true);
+      }
+    },
+  );
+
+  server.registerTool(
+    "contacts_update",
+    {
+      title: "Update contact",
+      description:
+        "Change a contact found with contacts_search. Use add_emails/add_phones to add without removing existing ones; emails/phones replace the whole list.",
+      inputSchema: z.object({
+        id: z.string().describe("Contact id from contacts_search."),
+        ...contactFields,
+        emails: z.array(z.string()).optional().describe("Replace all email addresses."),
+        phones: z.array(z.string()).optional().describe("Replace all phone numbers."),
+        add_emails: z.array(z.string()).optional(),
+        add_phones: z.array(z.string()).optional(),
+      }),
+      annotations: write,
+    },
+    async (args) => {
+      if (!ctx.icloud) return needContacts();
+      const blocked = await guardChange(ctx);
+      if (blocked) return blocked;
+      try {
+        const result = await icloudContacts.update(ctx.icloud, args);
+        await logChange(ctx, "contacts", "update", args, { updated: result.updated });
+        return text(result);
+      } catch (err) {
+        if (err instanceof ICloudAuthError) return text(icloudAuthMessage(ctx), true);
+        return text(`iCloud Contacts error: ${(err as Error).message}`, true);
+      }
+    },
+  );
+
+  // -------------------------------------------------------------- activity
+  server.registerTool(
+    "activity_recent",
+    {
+      title: "Recent changes",
+      description:
+        "List recent changes made through RezPoint (events, reminders, notes, contacts), newest first, with ids that undo_change accepts. Use it for 'what did you change?' or before undoing.",
+      inputSchema: z.object({ limit: z.number().int().min(1).max(50).optional() }),
+      annotations: readOnly,
+    },
+    async ({ limit }) => {
+      const rows = await listActivity(token, limit ?? 15);
+      return text({
+        plan: ctx.plan,
+        history: ctx.plan === "pro" ? "last 30 days" : "last 7 days (Pro keeps 30 days and can undo)",
+        changes: rows.map((r) => ({
+          id: r.id,
+          summary: summarize(r.app, r.action, r.params),
+          when: formatInZone(new Date(r.created_at), ctx.timeZone),
+          via: r.via,
+          can_undo: ctx.plan === "pro" && r.undoable,
+          undone: !!r.undone_at,
+        })),
+      });
+    },
+  );
+
+  server.registerTool(
+    "undo_change",
+    {
+      title: "Undo a change",
+      description:
+        "Undo a change to iCloud Calendar made through RezPoint: removes an added event, restores an edited one, or brings back a deleted one. Pass the id from activity_recent, or last=true for the most recent undoable change. Pro feature.",
+      inputSchema: z.object({
+        id: z.string().uuid().optional(),
+        last: z.boolean().optional().describe("Undo the most recent undoable change."),
+      }),
+      annotations: write,
+    },
+    async ({ id, last }) => {
+      if (!id && !last) return text("Pass the id of a change from activity_recent, or last=true.", true);
+      if (ctx.plan !== "pro") {
+        return text(
+          `Undo is part of RezPoint Pro. The user can upgrade at ${ctx.origin}/dashboard. Without it, make the opposite change instead (for example, delete the event that was added).`,
+          true,
+        );
+      }
+      const row = await activityForUndo(token, id ?? null);
+      if (!row) return text("There's no change that can be undone (only iCloud Calendar changes from the last 30 days can).", true);
+      if (!ctx.icloud) return text(`iCloud isn't connected anymore, so this change can't be undone. Reconnect at ${ctx.origin}/dashboard.`, true);
+      try {
+        const result = await icloudCalendar.undo({ creds: ctx.icloud, timeZone: ctx.timeZone }, row.undo);
+        await markUndone(token, row.id);
+        return text({ ...result, change: summarize(row.app, row.action, row.params) });
+      } catch (err) {
+        if (err instanceof ICloudAuthError) return text(icloudAuthMessage(ctx), true);
+        return text(`Couldn't undo: ${(err as Error).message}`, true);
+      }
+    },
   );
 
   // ------------------------------------------------------------- reminders

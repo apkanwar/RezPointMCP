@@ -91,6 +91,7 @@ export function portalUrl(email: string) {
 }
 
 export const PRO_PRICE_LABEL = process.env.PRO_PRICE_LABEL ?? "US$4.99/month";
+export const PRO_ANNUAL_PRICE_LABEL = process.env.PRO_ANNUAL_PRICE_LABEL ?? "US$49/year";
 
 /**
  * In-page (embedded) Checkout needs a secret key that can create Checkout
@@ -102,21 +103,31 @@ export function embeddedCheckoutConfig() {
   const publishableKey = process.env.STRIPE_PUBLISHABLE_KEY;
   const priceId = process.env.STRIPE_PRO_PRICE_ID;
   if (!secretKey || !publishableKey || !priceId) return null;
-  return { secretKey, publishableKey, priceId };
+  return { secretKey, publishableKey, priceId, annualPriceId: process.env.STRIPE_PRO_ANNUAL_PRICE_ID || null };
 }
 
-type CheckoutInput = { accountId: string; email: string; customer: string | null; returnUrl: string };
+export type BillingInterval = "month" | "year";
+
+type CheckoutInput = {
+  accountId: string;
+  email: string;
+  customer: string | null;
+  returnUrl: string;
+  interval: BillingInterval;
+};
 
 /** Create an embedded Checkout Session for Pro and return its client secret. */
 export async function createProCheckout(input: CheckoutInput) {
   const config = embeddedCheckoutConfig();
   if (!config) throw new Error("Embedded checkout isn't configured");
+  const price = input.interval === "year" ? config.annualPriceId : config.priceId;
+  if (!price) throw new Error("The yearly plan isn't available");
 
   const create = async (uiMode: string) => {
     const form = new URLSearchParams({
       mode: "subscription",
       ui_mode: uiMode,
-      "line_items[0][price]": config.priceId,
+      "line_items[0][price]": price,
       "line_items[0][quantity]": "1",
       client_reference_id: input.accountId,
       "subscription_data[metadata][account_id]": input.accountId,
@@ -157,6 +168,8 @@ export function planInfo(o: {
   return {
     plan: o.plan,
     priceLabel: PRO_PRICE_LABEL,
+    // Yearly is only sold through in-page checkout (the Payment Link is monthly).
+    annualPriceLabel: embeddedCheckoutConfig()?.annualPriceId ? PRO_ANNUAL_PRICE_LABEL : null,
     publishableKey: embeddedCheckoutConfig()?.publishableKey ?? null,
     paymentLinkUrl: upgradeUrl(o.account_id, o.email),
     portalUrl: portalUrl(o.email),

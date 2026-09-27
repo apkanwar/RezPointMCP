@@ -4,10 +4,18 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import CopyField from "@/components/copy-field";
 import { apiFetch, clerkSignedOut } from "@/lib/api-fetch";
+import { openProModal } from "@/lib/pro-modal";
+import ActivityPanel from "./activity";
 import Faq from "./faq";
 import type { Overview, QueueItem } from "@/lib/session";
 
-type Status = Overview & { agent_online: boolean; queue: QueueItem[] };
+type Status = Overview & {
+  agent_online: boolean;
+  queue: QueueItem[];
+  recent_expired?: { expired: number; latest: string | null };
+};
+
+const EXPIRED_DISMISS_KEY = "rezpoint:expired-dismissed";
 
 function ago(iso: string | null) {
   if (!iso) return "never";
@@ -34,9 +42,15 @@ async function call(url: string, method: string) {
   return body;
 }
 
-export type Tab = "setup" | "queue" | "apps" | "faq";
+export type Tab = "setup" | "queue" | "activity" | "apps" | "faq";
 
-const TAB_LABELS: Record<Tab, string> = { setup: "Setup", queue: "Queue", apps: "Connected Apps", faq: "FAQ" };
+const TAB_LABELS: Record<Tab, string> = {
+  setup: "Setup",
+  queue: "Queue",
+  activity: "Activity",
+  apps: "Connected Apps",
+  faq: "FAQ",
+};
 
 type AppleIdHint = { email: string | null; viaApple: boolean };
 
@@ -60,6 +74,15 @@ export default function Dashboard({
   const [personalUrl, setPersonalUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Remembered per browser: which expiry notice the user already closed.
+  const [dismissedExpiry, setDismissedExpiry] = useState<string | null>(null);
+  useEffect(() => {
+    try {
+      setDismissedExpiry(localStorage.getItem(EXPIRED_DISMISS_KEY));
+    } catch {
+      // storage unavailable; the notice just shows again
+    }
+  }, []);
 
   // Poll so the checklist ticks itself off as the user completes steps.
   useEffect(() => {
@@ -336,6 +359,37 @@ export default function Dashboard({
                 {pro ? "Pro · waits until your Mac is back" : "Free · waits up to 24 hours"}
               </span>
             </div>
+            {!pro &&
+              !!status.recent_expired?.expired &&
+              status.recent_expired.latest !== dismissedExpiry && (
+                <div className="notice dismissible" role="status">
+                  <span>
+                    {status.recent_expired.expired === 1
+                      ? "1 change expired in the last day because your Mac stayed offline."
+                      : `${status.recent_expired.expired} changes expired in the last day because your Mac stayed offline.`}{" "}
+                    <button type="button" className="link-button" onClick={openProModal}>
+                      Pro keeps them waiting
+                    </button>
+                    .
+                  </span>
+                  <button
+                    type="button"
+                    className="notice-close"
+                    aria-label="Dismiss"
+                    onClick={() => {
+                      const latest = status.recent_expired?.latest ?? "";
+                      setDismissedExpiry(latest);
+                      try {
+                        localStorage.setItem(EXPIRED_DISMISS_KEY, latest);
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
             {status.queue.length === 0 ? (
               <p className="muted">
                 Nothing waiting. When your Mac is off, new Reminders and Notes changes appear here until it&rsquo;s back.
@@ -376,10 +430,18 @@ export default function Dashboard({
               </>
             )}
             {!pro && (
-              <p className="hint">Want changes to wait longer than 24 hours? Use Upgrade to Pro at the top of the page.</p>
+              <p className="hint">
+                Changes wait up to 24 hours on Free.{" "}
+                <button type="button" className="link-button" onClick={openProModal}>
+                  Pro keeps these waiting
+                </button>{" "}
+                until your Mac is back.
+              </p>
             )}
           </>
         )}
+
+        {tab === "activity" && <ActivityPanel pro={pro} />}
 
         {tab === "apps" && (
           <>

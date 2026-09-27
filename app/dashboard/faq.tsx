@@ -24,6 +24,37 @@ export default function Faq({ connectorUrl }: { connectorUrl: string }) {
         </p>
       </details>
       <details>
+        <summary>Can Claude invite people to events?</summary>
+        <p>
+          Yes, with iCloud connected. Say &ldquo;invite Sam and priya@example.com to lunch on Friday&rdquo;. Claude finds
+          Sam&rsquo;s email in your iCloud Contacts (and asks you if there&rsquo;s more than one match), then iCloud
+          emails the invitations from your Apple ID.
+        </p>
+      </details>
+      <details>
+        <summary>Can Claude find a time when I&rsquo;m free?</summary>
+        <p>
+          Ask &ldquo;when am I free for an hour on Thursday?&rdquo; or &ldquo;find 30 minutes next week for a call&rdquo;.
+          Claude checks all your calendars during working hours (9 to 6 on weekdays unless you say otherwise).
+          All-day events like birthdays don&rsquo;t count as busy.
+        </p>
+      </details>
+      <details>
+        <summary>How do I undo something Claude changed?</summary>
+        <p>
+          The Activity tab lists every change. On Pro you can undo calendar changes there, or just tell Claude
+          &ldquo;undo that&rdquo;: added events are removed, edited ones go back to how they were, and deleted ones come
+          back. On Free, ask Claude to make the opposite change instead.
+        </p>
+      </details>
+      <details>
+        <summary>Is there a limit on the Free plan?</summary>
+        <p>
+          Free includes 200 changes a month (adding, editing or deleting events, reminders, notes and contacts).
+          Looking things up is always free and unlimited. The count resets on the 1st of each month. Pro has no limit.
+        </p>
+      </details>
+      <details>
         <summary>Why do Reminders and Notes need a Mac?</summary>
         <p>
           Apple syncs Reminders and Notes through a private system with no public access for other apps. A Mac signed
@@ -80,8 +111,9 @@ export default function Faq({ connectorUrl }: { connectorUrl: string }) {
         <summary>What data do you keep?</summary>
         <p>
           Your email (sign-in itself is handled by Clerk), your time zone, and, if you connect iCloud, your Apple ID
-          email and an encrypted app-specific password. Calendar requests are sent to iCloud as Claude makes them and
-          aren&rsquo;t stored. Requests for the Mac helper wait in a short queue and are deleted after 7 days. See the{" "}
+          email and an encrypted app-specific password. Your calendars, reminders, notes and contacts stay in iCloud;
+          we keep a 30-day log of the changes Claude made (like &ldquo;Add event Lunch on Fri&rdquo;) for your Activity
+          tab and undo. Requests for the Mac helper wait in a short queue and are deleted after 7 days. See the{" "}
           <a href="/privacy">privacy policy</a> for details.
         </p>
       </details>
