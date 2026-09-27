@@ -1,9 +1,10 @@
 import Link from "next/link";
+import { CalendarIcon, NotesIcon, RemindersIcon } from "@/components/app-icons";
 
 const APPS = [
-  { icon: "📅", tone: "blue", name: "Calendar", desc: "Add, move and cancel events.", tag: "iCloud" },
-  { icon: "✅", tone: "teal", name: "Reminders", desc: "Create to-dos and tick them off.", tag: "Mac" },
-  { icon: "📝", tone: "violet", name: "Notes", desc: "Jot down, search and add to notes.", tag: "Mac" },
+  { icon: <CalendarIcon />, name: "Calendar", desc: "Add, move and cancel events.", tag: "iCloud" },
+  { icon: <RemindersIcon />, name: "Reminders", desc: "Create to-dos and tick them off.", tag: "Mac" },
+  { icon: <NotesIcon />, name: "Notes", desc: "Jot down, search and add to notes.", tag: "Mac" },
 ];
 
 export default function Home() {
@@ -33,7 +34,7 @@ export default function Home() {
       <div className="app-cards">
         {APPS.map((a) => (
           <div key={a.name} className="app-card">
-            <div className={`app-icon tone-${a.tone}`} aria-hidden>
+            <div className="app-icon" aria-hidden>
               {a.icon}
             </div>
             <div>
