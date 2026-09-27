@@ -5,9 +5,13 @@ export default function SiteHeader() {
   return (
     <header className="site-header">
       <div className="header-inner">
-        <Link href="/" className="brand">
-          <span className="brand-mark" aria-hidden />
-          RezPointMCP
+        <Link href="/" className="brand" aria-label="RezPointMCP home">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo.png" alt="" width={30} height={30} />
+          <span>
+            Rez<span className="brand-accent">Point</span>
+          </span>
+          <span className="brand-tag">MCP</span>
         </Link>
         <nav>
           <Link href="/setup">Setup guide</Link>
