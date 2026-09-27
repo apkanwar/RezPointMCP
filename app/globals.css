@@ -292,10 +292,14 @@ code { background: var(--code); border-radius: 6px; padding: 1px 5px; font: 13px
 @media (max-width: 480px) {
   .app-card { padding: 16px; gap: 12px; }
   .app-card .pill { display: none; }
-  .brand-tag { display: none; }
   .home .actions .btn { flex: 1 1 auto; }
-  /* signed in: logo only, so Upgrade, Dashboard and the avatar fit */
-  .header-inner:has(.cl-userButtonTrigger, .btn-pro, .nav-link) .brand > span { display: none; }
+  /* signed in: logo + MCP tag only, so Upgrade, Dashboard and the avatar fit */
+  .header-inner:has(.cl-userButtonTrigger, .btn-pro, .nav-link) .brand > span:not(.brand-tag) { display: none; }
+  .header-inner:has(.cl-userButtonTrigger, .btn-pro, .nav-link) .brand-tag { margin-left: 0; }
+  .header-inner { gap: 8px; }
+  .site-header nav { gap: 2px; }
+  .site-header nav .btn { margin-left: 0; padding: 7px 12px; font-size: 13px; }
+  .site-header nav .nav-link { padding: 6px 8px; font-size: 13px; }
 }
 
 /* header extras */
@@ -360,4 +364,9 @@ code { background: var(--code); border-radius: 6px; padding: 1px 5px; font: 13px
   .tz-row { gap: 8px; }
   .list-row { flex-wrap: wrap; }
   .copy-value { white-space: normal; word-break: break-all; }
+}
+@media (max-width: 374px) {
+  .header-inner { padding: 0 12px; }
+  .site-header nav .btn { padding: 7px 9px; }
+  .site-header nav .nav-link { padding: 6px 5px; }
 }
