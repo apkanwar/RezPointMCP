@@ -1,18 +1,26 @@
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import type { ReactNode } from "react";
+import SiteHeader from "@/components/site-header";
 import "./globals.css";
 
 export const metadata = {
-  title: "Apple MCP Connector",
-  description: "Connect Claude to Apple Calendar, Reminders and Notes",
+  title: { default: "Apple MCP Connector", template: "%s · Apple MCP" },
+  description: "Let Claude manage your Apple Calendar, Reminders and Notes.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <body>
+        <SiteHeader />
         {children}
+        <footer className="site-footer">
+          <p>
+            Independent project. Not affiliated with or endorsed by Apple Inc. or Anthropic. Apple, Calendar, Reminders and
+            Notes are trademarks of Apple Inc.
+          </p>
+        </footer>
         <Analytics />
         <SpeedInsights />
       </body>

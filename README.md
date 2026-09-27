@@ -30,56 +30,50 @@ Your calendar, reminder and note data stays on your Mac. The queue holds only th
 | Reminders | `reminders_list_lists`, `reminders_list`, `reminders_create`, `reminders_update` (including complete or move), `reminders_delete` |
 | Notes | `notes_list_folders`, `notes_search`, `notes_get`, `notes_create`, `notes_update` (replace, append or move), `notes_delete` |
 
-## Setup
+## Setup (for users)
 
-### 1. Create a connector
+Open the site and follow **/setup**. In short:
 
-Open the deployed site, enter the admin secret, and click **Create connector**. You get:
+1. **Create an account** (email and password) at `/signup`.
+2. **Install the Mac helper:** on your dashboard click **Get install command**, paste it into Terminal, and click **OK** when macOS asks whether *osascript* may control Calendar, Reminders and Notes. The dashboard shows *Mac connected* once it's running.
+3. **Add the connector in Claude:** *Settings → Connectors → Add custom connector*, URL `https://<app>/api/mcp`. Claude opens a sign-in window. Sign in and click **Allow**.
+4. Ask Claude something like "What's on my calendar tomorrow?"
 
-- a **connector URL** (`https://<app>/api/mcp/amcp_…`)
-- a **Mac install command**
+For MCP clients without OAuth, the dashboard's *Advanced* section creates a private connector URL (`/api/mcp/amcp_…`).
 
-Both contain secrets. Anyone who has them can read and change your Apple data.
+## Authentication
 
-You can also create one from the command line:
+`/api/mcp` is an OAuth 2.1 protected resource. Clients discover everything from the `401` response:
 
-```bash
-curl -X POST https://<app>/api/accounts \
-  -H 'content-type: application/json' \
-  -d '{"admin_secret":"…","label":"My Mac"}'
-```
+| Endpoint | Purpose |
+| --- | --- |
+| `/.well-known/oauth-protected-resource[/api/mcp]` | RFC 9728 protected resource metadata |
+| `/.well-known/oauth-authorization-server` | RFC 8414 authorization server metadata (also served at `openid-configuration`) |
+| `/oauth/register` | RFC 7591 dynamic client registration (public or confidential clients) |
+| `/oauth/authorize` | Sign in or sign up, then a consent screen. Authorization code with **PKCE S256 required** |
+| `/oauth/token` | `authorization_code` and `refresh_token` grants. Refresh tokens rotate on every use |
+| `/oauth/revoke` | RFC 7009 token revocation |
 
-### 2. Install the Mac agent
-
-Run the install command in Terminal on your Mac:
-
-```bash
-curl -fsSL https://<app>/agent/install.sh | bash -s -- https://<app> amag_…
-```
-
-This installs `~/Library/Application Support/AppleMCP/apple-agent.js` and a LaunchAgent (`com.applemcp.agent`) that starts at login. macOS will ask whether **osascript** may control Calendar, Reminders and Notes. Click **OK** on each prompt. If you miss one, turn it on in *System Settings → Privacy & Security → Automation*.
-
-- Logs: `tail -f ~/Library/Application\ Support/AppleMCP/agent.log`
-- Uninstall: `curl -fsSL https://<app>/agent/uninstall.sh | bash`
-
-### 3. Add it to Claude
-
-Go to *Settings → Connectors → Add custom connector* and paste the connector URL. Clients that support custom headers can use `https://<app>/api/mcp` with `Authorization: Bearer amcp_…` instead.
+URL-based client IDs (Client ID Metadata Documents) are also supported. Access tokens last 1 hour and refresh tokens 90 days. Users can disconnect apps from the dashboard.
 
 ## Deploying your own
 
-1. **Supabase:** apply the migrations in `supabase/migrations/`, then set the admin secret:
+1. **Supabase:** apply the migrations in `supabase/migrations/`, then register the server secret's hash:
    ```sql
    insert into private.settings (key, value)
-   values ('admin_secret_hash', encode(extensions.digest('<your secret>', 'sha256'), 'hex'));
+   values ('server_secret_hash', encode(extensions.digest('<SERVER_SECRET>', 'sha256'), 'hex'));
    ```
-2. **Vercel:** import this repo and set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (see `.env.example`).
+2. **Vercel:** import this repo and set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `SERVER_SECRET` (see `.env.example`). Set `PUBLIC_URL` too if the app sits behind a proxy that rewrites the host.
 
 ### Security model
 
-- The tables have RLS enabled and no policies. All access goes through `SECURITY DEFINER` RPCs that require a token, so the publishable key alone can't read anything.
-- Tokens are random 192-bit values. Only their SHA-256 hashes are stored.
-- Each account has two tokens. The **connector token** (`amcp_`) can queue commands and read their results. The **agent token** (`amag_`) can claim and complete commands. Neither can read another account's data.
+- Every table has RLS enabled and no policies, so the publishable key alone can't read anything. All access goes through `SECURITY DEFINER` RPCs.
+- **Agent and MCP RPCs** require the caller's bearer token: the agent token (`amag_`), an OAuth access token (`amoa_`) or a private connector token (`amcp_`).
+- **Auth and OAuth RPCs** also require `SERVER_SECRET`, which only the Vercel app holds, so they can't be called directly with the public key.
+- All tokens are 256-bit random values and only their SHA-256 hashes are stored. Passwords are hashed with bcrypt.
+- **Rate limits:** sign-ups (5 per hour per IP), logins (30 per 15 minutes per IP, plus a 15-minute lockout after 10 failed attempts on one account) and client registrations.
+- **Browser protections:** session cookies are `HttpOnly` and `SameSite=Lax`, state-changing requests check `Origin`, and pages send `frame-ancestors 'none'`.
+- The consent screen shows the redirect host, because an app's display name is self-declared and could be spoofed.
 - Destructive tools are annotated with `destructiveHint` so clients ask for confirmation.
 
 ## Limitations
@@ -93,6 +87,6 @@ Go to *Settings → Connectors → Add custom connector* and paste the connector
 ```bash
 npm install
 cp .env.example .env.local   # fill in values
-npm run dev                   # MCP endpoint at http://localhost:3000/api/mcp/<token>
+npm run dev                   # http://localhost:3000
 npm run typecheck
 ```

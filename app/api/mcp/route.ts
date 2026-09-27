@@ -1,7 +1,9 @@
 import { bearer, handleMcp } from "@/lib/handler";
+import { preflight } from "@/lib/http";
 
-// Same server, authenticated with an `Authorization: Bearer amcp_...` header
-// for clients that support custom headers.
+// OAuth-protected endpoint: `Authorization: Bearer <access token>`.
+// Unauthenticated requests get a 401 pointing at the OAuth metadata, which is
+// how Claude discovers the sign-in flow.
 export const maxDuration = 60;
 
 async function handler(req: Request) {
@@ -9,3 +11,4 @@ async function handler(req: Request) {
 }
 
 export { handler as GET, handler as POST, handler as DELETE };
+export const OPTIONS = preflight;
