@@ -1,7 +1,21 @@
 import { Show, UserButton } from "@clerk/nextjs";
 import Link from "next/link";
+import { currentOverview } from "@/lib/session";
+import { planInfo } from "@/lib/stripe";
+import PlanButton from "./plan-button";
 
-export default function SiteHeader() {
+async function signedInPlan() {
+  try {
+    const overview = await currentOverview();
+    return overview ? planInfo(overview) : null;
+  } catch {
+    return null;
+  }
+}
+
+export default async function SiteHeader() {
+  const plan = await signedInPlan();
+
   return (
     <header className="site-header">
       <div className="header-inner">
@@ -14,19 +28,16 @@ export default function SiteHeader() {
           <span className="brand-tag">MCP</span>
         </Link>
         <nav>
-          <Link href="/setup">Setup guide</Link>
           <Show
             when="signed-in"
             fallback={
-              <>
-                <Link href="/sign-in">Sign in</Link>
-                <Link href="/sign-up" className="btn btn-small btn-primary">
-                  Get started
-                </Link>
-              </>
+              <Link href="/sign-in" className="btn btn-small btn-primary">
+                Sign in
+              </Link>
             }
           >
-            <Link href="/dashboard" className="btn btn-small">
+            {plan && <PlanButton info={plan} />}
+            <Link href="/dashboard" className="nav-link">
               Dashboard
             </Link>
             <UserButton />

@@ -23,8 +23,8 @@ export default async function AuthorizePage({ searchParams }: Props) {
         <div className="card">
           <h2>Something&rsquo;s not right</h2>
           <p>{result.message}</p>
-          <Link href="/setup" className="btn">
-            Open the setup guide
+          <Link href="/dashboard" className="btn">
+            Open your dashboard
           </Link>
         </div>
       </main>
