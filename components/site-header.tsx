@@ -23,7 +23,7 @@ export default async function SiteHeader() {
       <div className="header-inner">
         <Link href="/" className="brand" aria-label="RezPointMCP home">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.png" alt="" width={30} height={30} />
+          <img src="/mcp-icon.png" alt="" width={32} height={32} />
           <span>
             Rez<span className="brand-accent">Point</span>
           </span>
