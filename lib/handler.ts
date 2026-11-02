@@ -13,6 +13,7 @@ const INSTRUCTIONS = `Tools for the user's Apple Calendar, Reminders, Notes and 
 - When the Mac is offline, changes are queued and applied when it comes back. Queued changes can be listed (queue_list), edited (queue_update) and cancelled (queue_cancel). When the user wants to change something that is still queued, edit the queued change instead of adding another one.
 - To invite people to an event, pass attendees (emails or contact names) to calendar_create_event/calendar_update_event; use contacts_search when a name is ambiguous. Invitations need iCloud Calendar.
 - Use calendar_find_free_time to suggest times instead of scanning events yourself.
+- For anything that recurs ("every Monday", "on the 1st of each month", "weekdays at 9"), pass repeat to calendar_create_event or reminders_create instead of creating separate items. Repeating reminders need a due date.
 - activity_recent lists recent changes; undo_change reverses an iCloud Calendar change (Pro).
 - Look up ids with the list/search tools before updating or deleting. Confirm destructive actions with the user.`;
 
@@ -54,7 +55,7 @@ export async function handleMcp(req: Request, token: string | undefined) {
   const ctx = toolContext(row, token, originOf(req));
 
   const handler = createMcpHandler((server) => registerAppleTools(server, ctx), {
-    serverInfo: { name: "rezpointmcp", version: "0.4.0" },
+    serverInfo: { name: "rezpointmcp", version: "0.5.0" },
     instructions: INSTRUCTIONS,
   });
   const res = await handler(req);

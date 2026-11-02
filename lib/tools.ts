@@ -98,6 +98,17 @@ async function queueView(ctx: ToolContext) {
 const EDIT_HINT =
   "These haven't reached the user's Apple apps yet. To change one, use queue_update with its queue_id instead of queuing another change for the same item; use queue_cancel to drop it.";
 
+/** Mac helper versions before this can't set repeats. */
+const REPEAT_AGENT_VERSION = [0, 3, 0];
+
+function agentSupportsRepeat(ctx: ToolContext) {
+  const v = String(ctx.agent.info?.version ?? "0").split(".").map((n) => Number(n) || 0);
+  for (let i = 0; i < 3; i++) {
+    if ((v[i] ?? 0) !== REPEAT_AGENT_VERSION[i]) return (v[i] ?? 0) > REPEAT_AGENT_VERSION[i];
+  }
+  return true;
+}
+
 /** Run on the user's Mac via the helper agent. */
 async function onMac(ctx: ToolContext, app: MacApp, action: string, params: Record<string, unknown>) {
   const what = app === "calendar" ? "Calendar" : app === "reminders" ? "Reminders" : "Notes";
@@ -111,6 +122,13 @@ async function onMac(ctx: ToolContext, app: MacApp, action: string, params: Reco
 
   const online = agentOnline(ctx);
   const read = isRead(app, action);
+
+  if (params.repeat !== undefined && !agentSupportsRepeat(ctx)) {
+    return text(
+      `The user's Mac helper is too old to set repeats. Ask them to update it: on ${ctx.origin}/dashboard, Setup → "Reinstall or move to another Mac", then run the new command on their Mac. Nothing was changed.`,
+      true,
+    );
+  }
 
   // A lookup can't be answered while the Mac is away; show what's waiting instead.
   if (read && !online) {
@@ -398,7 +416,7 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
     {
       title: "Create calendar event",
       description:
-        "Create an event in Apple Calendar. If no calendar is given, the main calendar is used. Defaults to 1 hour when end is omitted; a date without a time makes an all-day event (end is the inclusive last day).",
+        "Create an event in Apple Calendar. If no calendar is given, the main calendar is used. Defaults to 1 hour when end is omitted; a date without a time makes an all-day event (end is the inclusive last day). Use repeat for recurring events (daily, weekly on chosen days, monthly, yearly).",
       inputSchema: schemas.calendar.create_event,
       annotations: write,
     },
@@ -410,7 +428,7 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
     {
       title: "Update calendar event",
       description:
-        "Change fields of an existing event, found by the id returned from list/create. For a recurring event this changes the whole series.",
+        "Change fields of an existing event, found by the id returned from list/create. For a recurring event this changes the whole series. repeat changes or (with null) stops the repeat pattern.",
       inputSchema: schemas.calendar.update_event,
       annotations: write,
     },
@@ -650,11 +668,14 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
     {
       title: "Create reminder",
       description:
-        "Create a reminder in Apple Reminders (default list if none is given). If the Mac is offline this is queued; check queue_list first and edit a queued reminder instead of adding a near-duplicate.",
+        "Create a reminder in Apple Reminders (default list if none is given). Use repeat with a due date for recurring reminders (e.g. every Sunday, the 1st of each month). If the Mac is offline this is queued; check queue_list first and edit a queued reminder instead of adding a near-duplicate.",
       inputSchema: schemas.reminders.create_reminder,
       annotations: write,
     },
-    async (args) => onMac(ctx, "reminders", "create_reminder", args),
+    async (args) => {
+      if (args.repeat && !args.due) return text("A repeating reminder needs a due date (when the first one is due).", true);
+      return onMac(ctx, "reminders", "create_reminder", args);
+    },
   );
 
   server.registerTool(
@@ -662,7 +683,7 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
     {
       title: "Update reminder",
       description:
-        "Update an existing reminder: rename, change notes/due date/priority, mark complete or incomplete, or move to another list. To change a reminder that is still queued, use queue_update instead.",
+        "Update an existing reminder: rename, change notes/due date/priority, change or stop how it repeats, mark complete or incomplete, or move to another list. To change a reminder that is still queued, use queue_update instead.",
       inputSchema: schemas.reminders.update_reminder,
       annotations: write,
     },

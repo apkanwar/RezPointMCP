@@ -1,5 +1,6 @@
 import ICAL from "ical.js";
 import { type DAVCalendar, createDAVClient } from "tsdav";
+import { type Repeat, describeRepeat, toRRule } from "./recurrence";
 import { addDays, dateInZone, formatInZone, isDateOnly, isValidTimeZone, parseInZone } from "./tz";
 
 // Apple Calendar via iCloud CalDAV, used when the user connected iCloud with
@@ -119,6 +120,8 @@ export type EventOut = {
   location: string | null;
   notes: string | null;
   recurring: boolean;
+  /** How it repeats, e.g. "weekly on Mon, Wed" (recurring events only). */
+  repeat?: string;
   attendees?: { email: string; name: string | null; status: string }[];
 };
 
@@ -134,6 +137,11 @@ function attendeesOf(item: ICAL.Component) {
   return list.length ? list : undefined;
 }
 
+function repeatText(comp: ICAL.Component, tz: string) {
+  const r = comp.getFirstPropertyValue("rrule");
+  return (r ? describeRepeat(String(r), tz) : null) ?? "repeats";
+}
+
 function eventOut(
   url: string,
   calendar: string,
@@ -142,6 +150,7 @@ function eventOut(
   end: ICAL.Time,
   recurring: boolean,
   tz: string,
+  master?: ICAL.Component,
 ): EventOut {
   const s = whenOf(start, tz);
   const e = whenOf(end, tz);
@@ -156,6 +165,7 @@ function eventOut(
     location: textProp(item, "location"),
     notes: textProp(item, "description"),
     recurring,
+    ...(recurring ? { repeat: repeatText(master ?? item, tz) } : {}),
     attendees: attendeesOf(item),
   };
 }
@@ -188,7 +198,7 @@ function occurrences(data: string, url: string, calendar: string, from: Date, to
     const d = event.getOccurrenceDetails(next);
     if (instant(whenOf(d.startDate, tz)) >= to.getTime()) break;
     if (overlaps(d.startDate, d.endDate)) {
-      out.push(eventOut(url, calendar, d.item.component, d.startDate, d.endDate, true, tz));
+      out.push(eventOut(url, calendar, d.item.component, d.startDate, d.endDate, true, tz, master));
     }
   }
   return out;
@@ -238,6 +248,24 @@ function setAttendees(comp: ICAL.Component, organizer: string, attendees: Attend
     prop.setParameter("partstat", "NEEDS-ACTION");
     prop.setParameter("rsvp", "TRUE");
   }
+}
+
+/** Set (or with null, remove) the repeat rule. */
+function setRepeat(comp: ICAL.Component, repeat: Repeat | null | undefined, allDay: boolean, tz: string) {
+  if (repeat === undefined) return;
+  comp.removeAllProperties("rrule");
+  if (repeat === null) {
+    comp.removeAllProperties("rdate");
+    comp.removeAllProperties("exdate");
+    return;
+  }
+  // UNTIL is a DATE for all-day events and the end of that day (as UTC) for timed ones.
+  const rrule = toRRule(repeat, (date) =>
+    allDay
+      ? date.replace(/-/g, "")
+      : parseInZone(`${date}T23:59:59`, tz).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, ""),
+  );
+  comp.addPropertyWithValue("rrule", ICAL.Recur.fromString(rrule));
 }
 
 function touch(comp: ICAL.Component) {
@@ -358,6 +386,7 @@ export const icloudCalendar = {
       url?: string;
       alert_minutes_before?: number;
       attendees?: Attendee[];
+      repeat?: Repeat;
     },
   ) {
     const tz = ctx.timeZone;
@@ -389,6 +418,7 @@ export const icloudCalendar = {
     setText(vevent, "description", p.notes);
     setText(vevent, "url", p.url);
     setAttendees(vevent, ctx.creds.appleId, p.attendees);
+    setRepeat(vevent, p.repeat, allDay, tz);
     if (typeof p.alert_minutes_before === "number") {
       const alarm = new ICAL.Component("valarm");
       alarm.addPropertyWithValue("action", "DISPLAY");
@@ -421,6 +451,7 @@ export const icloudCalendar = {
       notes?: string;
       url?: string;
       attendees?: Attendee[];
+      repeat?: Repeat | null;
     },
   ) {
     const tz = ctx.timeZone;
@@ -464,6 +495,17 @@ export const icloudCalendar = {
       if (end.compare(newStart) <= 0) throw new Error("end must be after start");
       master.removeAllProperties("duration");
       setTime(master, "dtend", end);
+    }
+
+    if (p.repeat !== undefined) {
+      const isAllDay = (master.getFirstPropertyValue("dtstart") as ICAL.Time).isDate;
+      setRepeat(master, p.repeat, isAllDay, tz);
+      // A one-off event has no per-occurrence exceptions.
+      if (p.repeat === null) {
+        for (const ex of vcal.getAllSubcomponents("vevent").filter((v) => v.hasProperty("recurrence-id"))) {
+          vcal.removeSubcomponent(ex);
+        }
+      }
     }
 
     const seq = Number(master.getFirstPropertyValue("sequence") ?? 0);

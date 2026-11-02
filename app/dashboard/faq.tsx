@@ -39,6 +39,14 @@ export default function Faq({ connectorUrl }: { connectorUrl: string }) {
         </p>
       </details>
       <details>
+        <summary>Can Claude add repeating events and reminders?</summary>
+        <p>
+          Yes. Say &ldquo;team sync every Monday at 10&rdquo;, &ldquo;pay rent on the 1st of every month&rdquo; or
+          &ldquo;water the plants every 3 days until June&rdquo;. Repeating reminders need a due date, and a Mac helper
+          installed after November 2026. If yours is older, reinstall it from Setup.
+        </p>
+      </details>
+      <details>
         <summary>How do I undo something Claude changed?</summary>
         <p>
           The Activity tab lists every change. On Pro you can undo calendar changes there, or just tell Claude

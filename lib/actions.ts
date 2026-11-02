@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { App } from "./queue";
+import { describeRepeat, repeatSchema } from "./recurrence";
 
 // Every action the Mac helper can run: its input schema (shared by the MCP
 // tool and by queue edits), whether it only reads, and a plain-language
@@ -14,6 +15,13 @@ const dateOnlyOrTime = z
   .string()
   .describe("ISO 8601 date (2026-10-02) or date-time (2026-10-02T09:00:00), in the user's time zone unless an offset is given.");
 const priority = z.enum(["none", "low", "medium", "high"]);
+const repeat = repeatSchema
+  .optional()
+  .describe("Make it repeat, e.g. {frequency: \"weekly\", weekdays: [\"mon\", \"wed\"]} or {frequency: \"monthly\", month_day: 1, count: 12}.");
+const repeatUpdate = repeatSchema
+  .nullable()
+  .optional()
+  .describe("Change how it repeats (replaces the old pattern), or null to stop repeating.");
 const attendees = z
   .array(z.string().min(1))
   .optional()
@@ -42,6 +50,7 @@ export const schemas = {
       url: z.string().optional(),
       alert_minutes_before: z.number().int().min(0).optional().describe("Add a notification this many minutes before the start."),
       attendees,
+      repeat,
     }),
     update_event: z.object({
       id: z.string().describe("Event id from calendar_list_events."),
@@ -54,6 +63,7 @@ export const schemas = {
       notes: z.string().optional(),
       url: z.string().optional(),
       attendees,
+      repeat: repeatUpdate,
     }),
     delete_event: z.object({ id: z.string(), calendar: z.string().optional() }),
   },
@@ -74,6 +84,7 @@ export const schemas = {
       remind_at: dateTime.optional().describe("When to show the notification (defaults to due time if it has one)."),
       priority: priority.optional(),
       flagged: z.boolean().optional(),
+      repeat: repeat.describe("Make it repeat (needs a due date), e.g. {frequency: \"weekly\", weekdays: [\"sun\"]}."),
     }),
     update_reminder: z.object({
       id: z.string().describe("Reminder id from reminders_list."),
@@ -84,6 +95,7 @@ export const schemas = {
       flagged: z.boolean().optional(),
       completed: z.boolean().optional(),
       list: z.string().optional().describe("Move the reminder to this list."),
+      repeat: repeatUpdate,
     }),
     delete_reminder: z.object({ id: z.string() }),
   },
@@ -163,12 +175,18 @@ function changes(p: P, skip: string[] = ["id", "calendar"]) {
     .map(([k, v]) => {
       if (v === null) return `clear ${k.replace("_", " ")}`;
       if (Array.isArray(v)) return v.length ? `${k} → ${v.join(", ")}` : `no ${k}`;
+      if (k === "repeat") return v === null ? "stop repeating" : `repeat → ${describeRepeat(v as never)}`;
       if (TIME_FIELDS.has(k)) return `${k.replace("_", " ")} → ${prettyWhen(v)}`;
       if (typeof v === "string") return `${k} → ${q(v.length > 60 ? `${v.slice(0, 57)}…` : v)}`;
       return `${k} → ${v}`;
     });
   return parts.length ? parts.join(", ") : "no changes";
 }
+
+const repeats = (p: P) => {
+  const d = p.repeat ? describeRepeat(p.repeat as never) : null;
+  return d ? `, repeating ${d}` : "";
+};
 
 const guests = (p: P) =>
   Array.isArray(p.attendees) && p.attendees.length ? `, inviting ${p.attendees.join(", ")}` : "";
@@ -177,7 +195,7 @@ const guests = (p: P) =>
 export function summarize(app: App | "contacts", action: string, p: P): string {
   switch (`${app}.${action}`) {
     case "reminders.create_reminder":
-      return `Add reminder ${q(p.title)}${p.due ? ` due ${prettyWhen(p.due)}` : ""}${opt("in list", p.list)}${p.priority && p.priority !== "none" ? `, ${p.priority} priority` : ""}`;
+      return `Add reminder ${q(p.title)}${p.due ? ` due ${prettyWhen(p.due)}` : ""}${opt("in list", p.list)}${p.priority && p.priority !== "none" ? `, ${p.priority} priority` : ""}${repeats(p)}`;
     case "reminders.update_reminder":
       return p.completed === true && Object.keys(p).length === 2 ? "Mark a reminder as done" : `Change a reminder: ${changes(p)}`;
     case "reminders.delete_reminder":
@@ -191,7 +209,7 @@ export function summarize(app: App | "contacts", action: string, p: P): string {
     case "notes.delete_note":
       return "Delete a note";
     case "calendar.create_event":
-      return `Add event ${q(p.title)} on ${prettyWhen(p.start)}${opt("in", p.calendar)}${guests(p)}`;
+      return `Add event ${q(p.title)} on ${prettyWhen(p.start)}${opt("in", p.calendar)}${repeats(p)}${guests(p)}`;
     case "calendar.update_event":
       return p._title ? `Change ${q(p._title)}: ${changes(p)}` : `Change an event: ${changes(p)}`;
     case "calendar.delete_event":

@@ -103,9 +103,9 @@ from public.users u where u.id = a.user_id and lower(u.email) = lower('person@ex
 | Status | `apple_status` (what's connected, whether the Mac is online, the time zone and local time, the plan and the queue size), `check_command` |
 | Activity | `activity_recent`, `undo_change` (Pro) |
 | Queue | `queue_list`, `queue_update`, `queue_cancel` |
-| Calendar | `calendar_list_calendars`, `calendar_list_events`, `calendar_create_event`, `calendar_update_event` (both take `attendees`: emails or contact names; iCloud sends the invitations), `calendar_delete_event`, `calendar_find_free_time` |
+| Calendar | `calendar_list_calendars`, `calendar_list_events`, `calendar_create_event`, `calendar_update_event` (both take `attendees`: emails or contact names, iCloud sends the invitations; and `repeat`, e.g. weekly on Mon/Wed until a date), `calendar_delete_event`, `calendar_find_free_time` |
 | Contacts (iCloud) | `contacts_search`, `contacts_create`, `contacts_update` |
-| Reminders | `reminders_list_lists`, `reminders_list`, `reminders_create`, `reminders_update` (including complete or move), `reminders_delete` |
+| Reminders | `reminders_list_lists`, `reminders_list`, `reminders_create`, `reminders_update` (including complete or move; both take `repeat`, which needs a due date and Mac helper 0.3.0+), `reminders_delete` |
 | Notes | `notes_list_folders`, `notes_search`, `notes_get`, `notes_create`, `notes_update` (replace, append or move), `notes_delete` |
 
 ## Setup (for users)
