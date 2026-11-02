@@ -69,6 +69,8 @@ echo
 echo "macOS will now ask whether \"osascript\" may control Calendar, Reminders and Notes."
 echo "Click OK on each prompt. If you miss one, enable it under"
 echo "System Settings → Privacy & Security → Automation → osascript."
+echo "It also asks for full access to Reminders, which repeating reminders need"
+echo "(System Settings → Privacy & Security → Reminders → osascript)."
 echo
 echo "Logs:      tail -f \"$DIR/agent.log\""
 echo "Uninstall: curl -fsSL $SERVER/agent/uninstall.sh | bash"

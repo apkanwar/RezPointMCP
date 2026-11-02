@@ -6,7 +6,7 @@
 
 ObjC.import("Foundation");
 
-const AGENT_VERSION = "0.2.0";
+const AGENT_VERSION = "0.3.0";
 const sys = Application.currentApplication();
 sys.includeStandardAdditions = true;
 
@@ -119,6 +119,102 @@ function iso(d) {
   );
 }
 
+// Repeats ---------------------------------------------------------------------
+// p.repeat is { frequency, interval?, weekdays?, month_day?, until?, count? }.
+
+const BYDAY = { sun: "SU", mon: "MO", tue: "TU", wed: "WE", thu: "TH", fri: "FR", sat: "SA" };
+const WEEKDAY_NUM = { sun: 1, mon: 2, tue: 3, wed: 4, thu: 5, fri: 6, sat: 7 }; // EventKit numbering
+
+function utcStamp(d) {
+  return d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+}
+
+// RRULE for Calendar's `recurrence` property (no "RRULE:" prefix).
+function toRRule(r, allDay) {
+  const parts = ["FREQ=" + r.frequency.toUpperCase()];
+  if (r.interval && r.interval > 1) parts.push("INTERVAL=" + r.interval);
+  if (r.weekdays && r.weekdays.length) parts.push("BYDAY=" + r.weekdays.map((d) => BYDAY[d]).join(","));
+  if (r.month_day !== undefined && r.month_day !== null) parts.push("BYMONTHDAY=" + r.month_day);
+  if (r.count) parts.push("COUNT=" + r.count);
+  if (r.until) {
+    const d = parseDate(r.until, "until");
+    parts.push("UNTIL=" + (allDay ? r.until.replace(/-/g, "") : utcStamp(new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59))));
+  }
+  return parts.join(";");
+}
+
+// EventKit is only used for repeating reminders: Reminders' AppleScript can't set them.
+let ekStore = null;
+
+function eventStore() {
+  if (ekStore) return ekStore;
+  ObjC.import("EventKit");
+  const store = $.EKEventStore.alloc.init;
+  const status = $.EKEventStore.authorizationStatusForEntityType(1); // 1 = reminders
+  if (status === 0) {
+    let done = false;
+    const cb = () => (done = true);
+    if (store.respondsToSelector("requestFullAccessToRemindersWithCompletion:")) store.requestFullAccessToRemindersWithCompletion(cb);
+    else store.requestAccessToEntityTypeCompletion(1, cb);
+    const until = Date.now() + 60e3;
+    while (!done && Date.now() < until) {
+      $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.2));
+    }
+  }
+  const now = $.EKEventStore.authorizationStatusForEntityType(1);
+  if (now !== 3) {
+    fail("RezPoint's Mac helper isn't allowed to set repeating reminders. Allow \"osascript\" in System Settings > Privacy & Security > Reminders (Full Access), then try again.");
+  }
+  ekStore = store;
+  return store;
+}
+
+function ekReminder(id) {
+  const store = eventStore();
+  store.reset; // pick up the change AppleScript just made
+  const uuid = String(id).replace(/^x-apple-reminder:\/\//, "");
+  const item = store.calendarItemWithIdentifier(uuid);
+  if (item.isNil()) fail("Couldn't find the reminder in EventKit to set its repeat");
+  return { store, item };
+}
+
+function recurrenceRule(r) {
+  const freq = { daily: 0, weekly: 1, monthly: 2, yearly: 3 }[r.frequency];
+  const days = r.weekdays && r.weekdays.length
+    ? $(r.weekdays.map((d) => $.EKRecurrenceDayOfWeek.dayOfWeek(WEEKDAY_NUM[d])))
+    : $();
+  const monthDays = r.month_day !== undefined && r.month_day !== null ? $([$(r.month_day)]) : $();
+  let end = $();
+  if (r.count) end = $.EKRecurrenceEnd.recurrenceEndWithOccurrenceCount(r.count);
+  else if (r.until) {
+    const d = parseDate(r.until, "until");
+    end = $.EKRecurrenceEnd.recurrenceEndWithEndDate($(new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59)));
+  }
+  return $.EKRecurrenceRule.alloc.initRecurrenceWithFrequencyIntervalDaysOfTheWeekDaysOfTheMonthMonthsOfTheYearWeeksOfTheYearDaysOfTheYearSetPositionsEnd(
+    freq, r.interval || 1, days, monthDays, $(), $(), $(), $(), end,
+  );
+}
+
+// repeat: object to set, null to stop repeating.
+function setReminderRepeat(id, repeat) {
+  const { store, item } = ekReminder(id);
+  item.recurrenceRules = repeat ? $([recurrenceRule(repeat)]) : $([]);
+  const err = Ref();
+  if (!store.saveReminderCommitError(item, true, err)) {
+    const e = err[0];
+    fail("Couldn't save the repeat: " + (e && !e.isNil() ? ObjC.unwrap(e.localizedDescription) : "unknown error"));
+  }
+}
+
+function reminderRepeat(id) {
+  return safe(() => {
+    const { item } = ekReminder(id);
+    const rules = item.recurrenceRules;
+    if (rules.isNil() || !rules.count) return null;
+    return String(ObjC.unwrap(rules.objectAtIndex(0).description)).replace(/^.*RRULE\s*/, "").trim() || "repeats";
+  });
+}
+
 function matches(query, ...fields) {
   if (!query) return true;
   const q = String(query).toLowerCase();
@@ -157,6 +253,7 @@ function eventJson(ev, calName) {
     location: safe(() => ev.location()),
     notes: safe(() => ev.description()),
     url: safe(() => ev.url()),
+    repeat: safe(() => ev.recurrence()) || null,
   };
 }
 
@@ -228,6 +325,7 @@ const calendarActions = {
     if (p.location) props.location = p.location;
     if (p.notes) props.description = p.notes;
     if (p.url) props.url = p.url;
+    if (p.repeat) props.recurrence = toRRule(p.repeat, allDay);
     const ev = Calendar.Event(props);
     cal.events.push(ev);
 
@@ -253,6 +351,7 @@ const calendarActions = {
     if (p.location !== undefined) ev.location = p.location;
     if (p.notes !== undefined) ev.description = p.notes;
     if (p.url !== undefined) ev.url = p.url;
+    if (p.repeat !== undefined) ev.recurrence = p.repeat ? toRRule(p.repeat, safe(() => ev.alldayEvent(), false)) : "";
     return { updated: eventJson(ev, cal.name()) };
   },
 
@@ -372,6 +471,20 @@ const reminderActions = {
     list.reminders.push(r);
     if (p.due) applyDue(r, p.due);
     if (p.remind_at) r.remindMeDate = parseDate(p.remind_at, "remind_at");
+    if (p.repeat) {
+      if (!p.due) {
+        Reminders.delete(r);
+        fail("A repeating reminder needs a due date");
+      }
+      try {
+        setReminderRepeat(r.id(), p.repeat);
+      } catch (e) {
+        // Don't leave a one-off reminder behind when the repeat couldn't be set.
+        safe(() => Reminders.delete(r));
+        throw e;
+      }
+      return { created: Object.assign(reminderJson(r), { repeat: reminderRepeat(r.id()) }) };
+    }
     return { created: reminderJson(r) };
   },
 
@@ -383,6 +496,10 @@ const reminderActions = {
     if (p.priority !== undefined) r.priority = PRIORITY_TO_NUM[p.priority];
     if (p.flagged !== undefined) r.flagged = p.flagged;
     if (p.completed !== undefined) r.completed = p.completed;
+    if (p.repeat !== undefined) {
+      if (p.repeat && !safe(() => r.alldayDueDate()) && !safe(() => r.dueDate())) fail("A repeating reminder needs a due date");
+      setReminderRepeat(r.id(), p.repeat);
+    }
     if (p.list !== undefined) {
       const target = findList(p.list);
       try {
@@ -400,7 +517,9 @@ const reminderActions = {
         r = copy;
       }
     }
-    return { updated: reminderJson(r) };
+    const out = reminderJson(r);
+    if (p.repeat !== undefined) out.repeat = p.repeat ? reminderRepeat(r.id()) : null;
+    return { updated: out };
   },
 
   delete_reminder(p) {
@@ -597,6 +716,13 @@ function warmUp() {
     } catch (e) {
       log("access to", name, "failed:", e.message, "- allow it in System Settings > Privacy & Security > Automation");
     }
+  }
+  // Repeating reminders go through EventKit, which has its own permission.
+  try {
+    eventStore();
+    log("access ok: Reminders (repeats)");
+  } catch (e) {
+    log("repeating reminders unavailable:", e.message);
   }
 }
 
