@@ -98,13 +98,14 @@ async function queueView(ctx: ToolContext) {
 const EDIT_HINT =
   "These haven't reached the user's Apple apps yet. To change one, use queue_update with its queue_id instead of queuing another change for the same item; use queue_cancel to drop it.";
 
-/** Mac helper versions before this can't set repeats. */
-const REPEAT_AGENT_VERSION = [0, 3, 0];
+/** Oldest Mac helper that can set repeats: Calendar since 0.3.0, Reminders since 0.4.0 (RezPoint Helper.app). */
+const REPEAT_AGENT_VERSION: Record<string, number[]> = { calendar: [0, 3, 0], reminders: [0, 4, 0] };
 
-function agentSupportsRepeat(ctx: ToolContext) {
+function agentSupportsRepeat(ctx: ToolContext, app: MacApp) {
+  const need = REPEAT_AGENT_VERSION[app] ?? [0, 4, 0];
   const v = String(ctx.agent.info?.version ?? "0").split(".").map((n) => Number(n) || 0);
   for (let i = 0; i < 3; i++) {
-    if ((v[i] ?? 0) !== REPEAT_AGENT_VERSION[i]) return (v[i] ?? 0) > REPEAT_AGENT_VERSION[i];
+    if ((v[i] ?? 0) !== need[i]) return (v[i] ?? 0) > need[i];
   }
   return true;
 }
@@ -123,9 +124,9 @@ async function onMac(ctx: ToolContext, app: MacApp, action: string, params: Reco
   const online = agentOnline(ctx);
   const read = isRead(app, action);
 
-  if (params.repeat !== undefined && !agentSupportsRepeat(ctx)) {
+  if (params.repeat !== undefined && !agentSupportsRepeat(ctx, app)) {
     return text(
-      `The user's Mac helper is too old to set repeats. Ask them to update it: on ${ctx.origin}/dashboard, Setup → "Reinstall or move to another Mac", then run the new command on their Mac. Nothing was changed.`,
+      `The user's Mac helper is too old to set repeating ${app === "reminders" ? "reminders" : "events"}. Ask them to update it: on ${ctx.origin}/dashboard, Setup → "Reinstall or move to another Mac", run the new command on their Mac, and allow "RezPoint Helper" when macOS asks (including full access to Reminders). Nothing was changed.`,
       true,
     );
   }

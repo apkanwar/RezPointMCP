@@ -42,8 +42,9 @@ export default function Faq({ connectorUrl }: { connectorUrl: string }) {
         <summary>Can Claude add repeating events and reminders?</summary>
         <p>
           Yes. Say &ldquo;team sync every Monday at 10&rdquo;, &ldquo;pay rent on the 1st of every month&rdquo; or
-          &ldquo;water the plants every 3 days until June&rdquo;. Repeating reminders need a due date, and a Mac helper
-          installed after November 2026. If yours is older, reinstall it from Setup.
+          &ldquo;water the plants every 3 days until June&rdquo;. Repeating reminders need a due date, an up-to-date Mac
+          helper (reinstall it from Setup if Claude says it&rsquo;s too old), and full access to Reminders for
+          &ldquo;RezPoint Helper&rdquo; in System Settings → Privacy &amp; Security → Reminders.
         </p>
       </details>
       <details>
@@ -111,7 +112,10 @@ export default function Faq({ connectorUrl }: { connectorUrl: string }) {
       </details>
       <details>
         <summary>How do I uninstall?</summary>
-        <p>Run this in Terminal on your Mac, then remove the connector in Claude&rsquo;s settings:</p>
+        <p>
+          Run this in Terminal on your Mac. It removes the Mac helper and its macOS permissions. Then remove the
+          connector in Claude&rsquo;s settings:
+        </p>
         <CopyField value={`curl -fsSL ${origin}/agent/uninstall.sh | bash`} />
       </details>
       <details>
