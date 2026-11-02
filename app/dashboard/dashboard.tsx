@@ -264,14 +264,30 @@ export default function Dashboard({
                             <em>Terminal</em>, press <kbd>Return</kbd>), paste the command and press <kbd>Return</kbd>.
                           </li>
                           <li>
-                            Click <strong>OK</strong> when your Mac asks if &ldquo;osascript&rdquo; may control
-                            Calendar, Reminders and Notes.
+                            Click <strong>OK</strong> when your Mac asks if &ldquo;RezPoint Helper&rdquo; may control
+                            Calendar, Reminders and Notes, and <strong>Allow Full Access</strong> to Reminders.
                           </li>
                         </ol>
                         <p className="hint">
                           {macDone ? "Your Mac is connected." : "Waiting for your Mac… this page updates automatically."}
                         </p>
                       </>
+                    )}
+                    {macInstalled && (
+                      <details className="inline-details">
+                        <summary>Remove the Mac helper</summary>
+                        <ol className="substeps">
+                          <li>
+                            On your Mac, paste this into <strong>Terminal</strong> and press <kbd>Return</kbd>. It stops
+                            the helper, deletes it and its settings, and clears its macOS permissions.
+                            <CopyField value={`curl -fsSL ${new URL(connectorUrl).origin}/agent/uninstall.sh | bash`} />
+                          </li>
+                          <li>
+                            To stop using RezPoint completely, also remove the connector in Claude&rsquo;s{" "}
+                            <strong>Settings → Connectors</strong>.
+                          </li>
+                        </ol>
+                      </details>
                     )}
                   </div>
 

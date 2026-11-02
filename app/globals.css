@@ -198,6 +198,8 @@ input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px 
 details { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px 18px; margin-top: 10px; box-shadow: var(--shadow); }
 details summary { cursor: pointer; font: 600 15px/1.5 var(--font-head); }
 details[open] summary { margin-bottom: 8px; }
+details.inline-details { background: none; border: 0; box-shadow: none; padding: 0; margin-top: 12px; }
+details.inline-details summary { font: 500 14px/1.5 var(--font-body); color: var(--muted); }
 .advanced { margin-top: 32px; }
 
 .consent h2 { font-size: 22px; }

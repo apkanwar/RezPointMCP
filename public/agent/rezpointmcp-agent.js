@@ -6,7 +6,7 @@
 
 ObjC.import("Foundation");
 
-const AGENT_VERSION = "0.3.0";
+const AGENT_VERSION = "0.4.0";
 const sys = Application.currentApplication();
 sys.includeStandardAdditions = true;
 
@@ -14,11 +14,27 @@ const HOME = ObjC.unwrap($.NSHomeDirectory());
 const DIR = HOME + "/Library/Application Support/RezPointMCP";
 const CONFIG_PATH = DIR + "/config.json";
 const BODY_PATH = DIR + "/.request.json";
+const LOG_PATH = DIR + "/agent.log";
+// Installed helpers run inside "RezPoint Helper.app" (see install.sh) so macOS
+// can grant them Reminders access; older installs ran under plain osascript.
+const IN_APP = /\.app\/Contents\/MacOS\//.test(String(ObjC.unwrap($.NSBundle.mainBundle.executablePath) || ""));
 
 // ------------------------------------------------------------------ helpers
 
 function log(...parts) {
-  console.log(new Date().toISOString() + " " + parts.join(" "));
+  const line = new Date().toISOString() + " " + parts.join(" ");
+  if (!IN_APP) return console.log(line); // launchd sends osascript's output to agent.log
+  try {
+    const fm = $.NSFileManager.defaultManager;
+    if (!fm.fileExistsAtPath(LOG_PATH)) fm.createFileAtPathContentsAttributes(LOG_PATH, $(), $());
+    const h = $.NSFileHandle.fileHandleForWritingAtPath(LOG_PATH);
+    if (h.isNil()) return;
+    h.seekToEndOfFile;
+    h.writeData($(line + "\n").dataUsingEncoding($.NSUTF8StringEncoding));
+    h.closeFile;
+  } catch (e) {
+    // Logging must never stop the helper.
+  }
 }
 
 function readFile(path) {
@@ -144,38 +160,96 @@ function toRRule(r, allDay) {
 }
 
 // EventKit is only used for repeating reminders: Reminders' AppleScript can't set them.
+// macOS only grants EventKit access to an app that says why it needs it, which is
+// why the helper runs inside "RezPoint Helper.app".
+
+const EK_REMINDER = 1; // EKEntityTypeReminder
+const EK_STATUS = { 0: "not asked yet", 1: "restricted", 2: "denied", 3: "full access", 4: "write-only" };
 let ekStore = null;
+let ekAsked = false;
+
+function nsDate(d) {
+  return $.NSDate.dateWithTimeIntervalSince1970(d.getTime() / 1000);
+}
+
+function nsErrorText(ref) {
+  const e = ref && ref[0];
+  return e && !e.isNil() ? ObjC.unwrap(e.localizedDescription) : "unknown error";
+}
+
+function ekStatus() {
+  return Number($.EKEventStore.authorizationStatusForEntityType(EK_REMINDER));
+}
+
+// Run the main run loop until done() or the timeout; EventKit callbacks need it.
+function waitFor(done, seconds) {
+  const until = Date.now() + seconds * 1000;
+  while (!done() && Date.now() < until) {
+    $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.25));
+  }
+  return done();
+}
 
 function eventStore() {
   if (ekStore) return ekStore;
   ObjC.import("EventKit");
   const store = $.EKEventStore.alloc.init;
-  const status = $.EKEventStore.authorizationStatusForEntityType(1); // 1 = reminders
-  if (status === 0) {
-    let done = false;
-    const cb = () => (done = true);
+  let status = ekStatus();
+  log("EventKit reminders status:", status, "(" + (EK_STATUS[status] || "unknown") + ")", IN_APP ? "[RezPoint Helper.app]" : "[osascript]");
+  if (status === 0 && !ekAsked) {
+    ekAsked = true;
+    let answered = false;
+    let granted = false;
+    let reqError = null;
+    const cb = (ok, err) => {
+      answered = true;
+      granted = !!ok;
+      reqError = err;
+    };
     if (store.respondsToSelector("requestFullAccessToRemindersWithCompletion:")) store.requestFullAccessToRemindersWithCompletion(cb);
-    else store.requestAccessToEntityTypeCompletion(1, cb);
-    const until = Date.now() + 60e3;
-    while (!done && Date.now() < until) {
-      $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.2));
-    }
+    else store.requestAccessToEntityTypeCompletion(EK_REMINDER, cb);
+    waitFor(() => answered || ekStatus() !== 0, 120); // the callback may arrive on another thread
+    status = ekStatus();
+    const why = safe(() => (reqError && !reqError.isNil() ? ObjC.unwrap(reqError.localizedDescription) : ""), "");
+    log("EventKit access request:", answered ? (granted ? "granted" : "not granted") : "no answer within 2 minutes",
+      "- status now", status, why ? "- " + why : "");
   }
-  const now = $.EKEventStore.authorizationStatusForEntityType(1);
-  if (now !== 3) {
-    fail("RezPoint's Mac helper isn't allowed to set repeating reminders. Allow \"osascript\" in System Settings > Privacy & Security > Reminders (Full Access), then try again.");
+  if (status !== 3) {
+    fail(
+      "Repeating reminders need full access to Reminders, and macOS reports \"" + (EK_STATUS[status] || "unknown") +
+      "\" (status " + status + "). " +
+      (IN_APP
+        ? "On the Mac, open System Settings > Privacy & Security > Reminders, turn on RezPoint Helper and choose Full Access, then try again."
+        : "This Mac helper is out of date: reinstall it from the RezPoint dashboard (Setup > Reinstall or move to another Mac)."),
+    );
   }
   ekStore = store;
   return store;
 }
 
-function ekReminder(id) {
-  const store = eventStore();
-  store.reset; // pick up the change AppleScript just made
-  const uuid = String(id).replace(/^x-apple-reminder:\/\//, "");
-  const item = store.calendarItemWithIdentifier(uuid);
-  if (item.isNil()) fail("Couldn't find the reminder in EventKit to set its repeat");
-  return { store, item };
+function ekCalendars(store) {
+  const cals = store.calendarsForEntityType(EK_REMINDER);
+  const out = [];
+  for (let i = 0; i < cals.count; i++) out.push(cals.objectAtIndex(i));
+  return out;
+}
+
+function ekCalendar(store, listName) {
+  if (!listName) {
+    const def = store.defaultCalendarForNewReminders;
+    if (def && !def.isNil()) return def;
+  }
+  const cals = ekCalendars(store);
+  const hit = listName ? cals.find((c) => eqName(ObjC.unwrap(c.title), listName)) : cals[0];
+  if (!hit) fail("No reminders list named \"" + listName + "\"");
+  return hit;
+}
+
+// Year/month/day, plus hour/minute unless it's a date-only due.
+function dueComponents(due) {
+  const d = parseDate(due, "due");
+  const units = isDateOnly(due) ? 4 | 8 | 16 : 4 | 8 | 16 | 32 | 64;
+  return $.NSCalendar.currentCalendar.componentsFromDate(units, nsDate(d));
 }
 
 function recurrenceRule(r) {
@@ -183,36 +257,105 @@ function recurrenceRule(r) {
   const days = r.weekdays && r.weekdays.length
     ? $(r.weekdays.map((d) => $.EKRecurrenceDayOfWeek.dayOfWeek(WEEKDAY_NUM[d])))
     : $();
-  const monthDays = r.month_day !== undefined && r.month_day !== null ? $([$(r.month_day)]) : $();
+  const monthDays = r.month_day !== undefined && r.month_day !== null ? $([$.NSNumber.numberWithInt(r.month_day)]) : $();
   let end = $();
   if (r.count) end = $.EKRecurrenceEnd.recurrenceEndWithOccurrenceCount(r.count);
   else if (r.until) {
     const d = parseDate(r.until, "until");
-    end = $.EKRecurrenceEnd.recurrenceEndWithEndDate($(new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59)));
+    end = $.EKRecurrenceEnd.recurrenceEndWithEndDate(nsDate(new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59)));
   }
   return $.EKRecurrenceRule.alloc.initRecurrenceWithFrequencyIntervalDaysOfTheWeekDaysOfTheMonthMonthsOfTheYearWeeksOfTheYearDaysOfTheYearSetPositionsEnd(
     freq, r.interval || 1, days, monthDays, $(), $(), $(), $(), end,
   );
 }
 
-// repeat: object to set, null to stop repeating.
-function setReminderRepeat(id, repeat) {
-  const { store, item } = ekReminder(id);
-  item.recurrenceRules = repeat ? $([recurrenceRule(repeat)]) : $([]);
+function ekSave(store, item, what) {
   const err = Ref();
-  if (!store.saveReminderCommitError(item, true, err)) {
-    const e = err[0];
-    fail("Couldn't save the repeat: " + (e && !e.isNil() ? ObjC.unwrap(e.localizedDescription) : "unknown error"));
-  }
+  if (!store.saveReminderCommitError(item, true, err)) fail("Couldn't " + what + ": " + nsErrorText(err));
 }
 
-function reminderRepeat(id) {
+function ekRepeatText(item) {
   return safe(() => {
-    const { item } = ekReminder(id);
     const rules = item.recurrenceRules;
-    if (rules.isNil() || !rules.count) return null;
+    if (!rules || rules.isNil() || !rules.count) return null;
     return String(ObjC.unwrap(rules.objectAtIndex(0).description)).replace(/^.*RRULE\s*/, "").trim() || "repeats";
   });
+}
+
+function ekId(item) {
+  return "x-apple-reminder://" + ObjC.unwrap(item.calendarItemIdentifier);
+}
+
+// The AppleScript id is "x-apple-reminder://<calendarItemIdentifier>". If that
+// lookup misses, fall back to the incomplete reminder with the same title.
+function ekFindReminder(store, id, title, listName) {
+  store.reset; // see changes AppleScript just made
+  const uuid = String(id).replace(/^x-apple-reminder:\/\//, "");
+  const item = store.calendarItemWithIdentifier(uuid);
+  if (item && !item.isNil()) return item;
+
+  let found = null;
+  const pred = store.predicateForIncompleteRemindersWithDueDateStartingEndingCalendars($(), $(), $());
+  store.fetchRemindersMatchingPredicateCompletion(pred, (items) => {
+    found = [];
+    if (items && !items.isNil()) for (let i = 0; i < items.count; i++) found.push(items.objectAtIndex(i));
+  });
+  if (!waitFor(() => found !== null, 20)) fail("Timed out looking up the reminder in EventKit");
+  let hits = found.filter((r) => eqName(ObjC.unwrap(r.title), title));
+  if (hits.length > 1 && listName) hits = hits.filter((r) => eqName(ObjC.unwrap(r.calendar.title), listName));
+  log("EventKit lookup by id missed for", id, "- title matches:", hits.length);
+  if (hits.length !== 1) {
+    fail(hits.length ? "Several reminders are called \"" + title + "\"; rename one and try again" : "Couldn't find the reminder in EventKit (id " + id + ")");
+  }
+  return hits[0];
+}
+
+// Create a repeating reminder entirely in EventKit, then read it back the usual way.
+function ekCreateReminder(p) {
+  const store = eventStore();
+  const item = $.EKReminder.reminderWithEventStore(store);
+  item.title = $(p.title);
+  item.calendar = ekCalendar(store, p.list ? ObjC.unwrap(findList(p.list).name()) : null);
+  if (p.notes) item.notes = $(p.notes);
+  if (p.priority) item.priority = PRIORITY_TO_NUM[p.priority];
+  item.dueDateComponents = dueComponents(p.due);
+  if (p.remind_at) item.addAlarm($.EKAlarm.alarmWithAbsoluteDate(nsDate(parseDate(p.remind_at, "remind_at"))));
+  else if (!isDateOnly(p.due)) item.addAlarm($.EKAlarm.alarmWithAbsoluteDate(nsDate(parseDate(p.due, "due"))));
+  item.addRecurrenceRule(recurrenceRule(p.repeat));
+  ekSave(store, item, "save the repeating reminder");
+  const id = ekId(item);
+  log("EventKit created", id, ekRepeatText(item));
+
+  // Reminders.app may take a moment to see it.
+  let r = null;
+  waitFor(() => {
+    const c = Reminders.reminders.byId(id);
+    if (safe(() => c.exists(), false)) r = c;
+    return !!r;
+  }, 5);
+  if (r && p.flagged !== undefined) safe(() => (r.flagged = p.flagged));
+  const out = r
+    ? reminderJson(r)
+    : { id, title: p.title, list: ObjC.unwrap(item.calendar.title), notes: p.notes || null, completed: false, due: p.due, priority: p.priority || "none", flagged: !!p.flagged };
+  out.repeat = ekRepeatText(item);
+  return out;
+}
+
+// repeat: object to set, null to stop repeating. Returns the new repeat text.
+function ekSetRepeat(r, repeat) {
+  const store = eventStore();
+  const snap = reminderJson(r);
+  const item = ekFindReminder(store, snap.id, snap.title, snap.list);
+  if (repeat && (!item.dueDateComponents || item.dueDateComponents.isNil())) fail("A repeating reminder needs a due date");
+  const rules = item.recurrenceRules;
+  if (rules && !rules.isNil()) {
+    const old = [];
+    for (let i = 0; i < rules.count; i++) old.push(rules.objectAtIndex(i));
+    old.forEach((rule) => item.removeRecurrenceRule(rule));
+  }
+  if (repeat) item.addRecurrenceRule(recurrenceRule(repeat));
+  ekSave(store, item, repeat ? "set the repeat" : "stop the repeat");
+  return repeat ? ekRepeatText(item) : null;
 }
 
 function matches(query, ...fields) {
@@ -462,6 +605,10 @@ const reminderActions = {
   },
 
   create_reminder(p) {
+    if (p.repeat) {
+      if (!p.due) fail("A repeating reminder needs a due date");
+      return { created: ekCreateReminder(p) };
+    }
     const list = p.list ? findList(p.list) : safe(() => Reminders.defaultList()) || Reminders.lists()[0];
     const props = { name: p.title };
     if (p.notes) props.body = p.notes;
@@ -471,20 +618,6 @@ const reminderActions = {
     list.reminders.push(r);
     if (p.due) applyDue(r, p.due);
     if (p.remind_at) r.remindMeDate = parseDate(p.remind_at, "remind_at");
-    if (p.repeat) {
-      if (!p.due) {
-        Reminders.delete(r);
-        fail("A repeating reminder needs a due date");
-      }
-      try {
-        setReminderRepeat(r.id(), p.repeat);
-      } catch (e) {
-        // Don't leave a one-off reminder behind when the repeat couldn't be set.
-        safe(() => Reminders.delete(r));
-        throw e;
-      }
-      return { created: Object.assign(reminderJson(r), { repeat: reminderRepeat(r.id()) }) };
-    }
     return { created: reminderJson(r) };
   },
 
@@ -496,9 +629,10 @@ const reminderActions = {
     if (p.priority !== undefined) r.priority = PRIORITY_TO_NUM[p.priority];
     if (p.flagged !== undefined) r.flagged = p.flagged;
     if (p.completed !== undefined) r.completed = p.completed;
+    let repeatText;
     if (p.repeat !== undefined) {
       if (p.repeat && !safe(() => r.alldayDueDate()) && !safe(() => r.dueDate())) fail("A repeating reminder needs a due date");
-      setReminderRepeat(r.id(), p.repeat);
+      repeatText = ekSetRepeat(r, p.repeat);
     }
     if (p.list !== undefined) {
       const target = findList(p.list);
@@ -518,7 +652,7 @@ const reminderActions = {
       }
     }
     const out = reminderJson(r);
-    if (p.repeat !== undefined) out.repeat = p.repeat ? reminderRepeat(r.id()) : null;
+    if (p.repeat !== undefined) out.repeat = repeatText;
     return { updated: out };
   },
 
@@ -726,7 +860,12 @@ function warmUp() {
   }
 }
 
+// osascript calls run(); RezPoint Helper.app's launcher loads this file and calls main().
 function run() {
+  return main();
+}
+
+function main() {
   const raw = readFile(CONFIG_PATH);
   if (!raw) fail("Missing config at " + CONFIG_PATH + " - run install.sh first");
   const cfg = JSON.parse(raw);
