@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { redirectWith, validateAuthorize } from "@/lib/oauth";
 import { agentOnline, currentAccount, signInUrl } from "@/lib/session";
 
-export const metadata = { title: "Allow access" };
+export const metadata = { title: "Allow access", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };

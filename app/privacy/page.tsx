@@ -1,7 +1,11 @@
 import Link from "next/link";
 import { CONTACT_EMAIL, POLICY_UPDATED } from "@/lib/legal";
 
-export const metadata = { title: "Privacy Policy" };
+export const metadata = {
+  title: "Privacy Policy",
+  description: "How RezPoint MCP handles your data when Claude works with your Apple Calendar, Reminders, Notes and Contacts.",
+  alternates: { canonical: "/privacy" },
+};
 
 export default function PrivacyPage() {
   return (

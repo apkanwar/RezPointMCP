@@ -17,6 +17,6 @@ export default clerkMiddleware((_auth, req) => {
 
 export const config = {
   matcher: [
-    "/((?!_next|agent/|api/mcp|api/stripe/webhook|api/agent|oauth/token|oauth/register|oauth/revoke|\\.well-known|.*\\.(?:css|js|map|png|jpg|jpeg|gif|svg|ico|webp|txt|sh|woff2?)$).*)",
+    "/((?!_next|agent/|api/mcp|api/stripe/webhook|api/agent|oauth/token|oauth/register|oauth/revoke|\\.well-known|opengraph-image|.*\\.(?:css|js|map|png|jpg|jpeg|gif|svg|ico|webp|txt|xml|sh|woff2?)$).*)",
   ],
 };
