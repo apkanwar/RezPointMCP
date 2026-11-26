@@ -273,6 +273,7 @@ code { background: var(--code); border-radius: 6px; padding: 1px 5px; font: 13px
 .headline span:nth-child(2) { animation-delay: .52s; }
 .headline span:nth-child(3) { animation-delay: .62s; }
 .headline em { font-style: normal; color: var(--accent); }
+.home .lede { margin: 20px 0 0; max-width: 32em; font-size: 17px; line-height: 1.55; color: var(--body); animation: fadeUp .6s var(--ease) .68s both; }
 .home .actions { margin-top: 36px; animation: fadeUp .6s var(--ease) .75s both; }
 
 .app-cards { display: flex; flex-direction: column; gap: 12px; animation: fadeUp .7s var(--ease) .9s both; }

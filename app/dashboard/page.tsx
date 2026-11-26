@@ -8,7 +8,7 @@ import { agentOnline, currentAccount, sessionToken, signInUrl } from "@/lib/sess
 import { DEFAULT_TAB_KEY, isDashboardTab } from "@/lib/dashboard-tabs";
 import Dashboard from "./dashboard";
 
-export const metadata = { title: "Dashboard" };
+export const metadata = { title: "Dashboard", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
 
 const APPLE_MAIL = /@(icloud|me|mac)\.com$/i;

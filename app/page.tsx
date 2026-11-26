@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CalendarIcon, NotesIcon, RemindersIcon } from "@/components/app-icons";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site";
 import { PRO_ANNUAL_PRICE_LABEL, PRO_PRICE_LABEL } from "@/lib/stripe";
 
 const APPS = [
@@ -16,10 +17,39 @@ const FREE = [
 ];
 const PRO = ["Everything in Free", "Unlimited changes", "Queue waits for your Mac", "Undo and 30 days of activity"];
 
+// Only the home page sets this; child pages set their own or none.
+export const metadata = { alternates: { canonical: "/" } };
+
+/** "US$4.99/month" -> "4.99" (for search engines' structured data). */
+function priceNumber(label: string) {
+  return label.match(/\d+(?:\.\d+)?/)?.[0] ?? "0";
+}
+
 export default function Home() {
   const [amount, per] = PRO_PRICE_LABEL.split("/");
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    name: SITE_NAME,
+    url: `${SITE_URL}/`,
+    description: SITE_DESCRIPTION,
+    applicationCategory: "ProductivityApplication",
+    operatingSystem: "Web, macOS, iOS",
+    image: `${SITE_URL}/icon.png`,
+    publisher: { "@type": "Organization", name: "RezPoint", url: "https://www.rezpoint.xyz/" },
+    offers: [
+      { "@type": "Offer", name: "Free", price: "0", priceCurrency: "USD" },
+      { "@type": "Offer", name: "Pro (monthly)", price: priceNumber(PRO_PRICE_LABEL), priceCurrency: "USD" },
+      { "@type": "Offer", name: "Pro (yearly)", price: priceNumber(PRO_ANNUAL_PRICE_LABEL), priceCurrency: "USD" },
+    ],
+  };
   return (
     <>
+      <script
+        type="application/ld+json"
+        // Static, server-built JSON; "<" is escaped so it can't close the tag.
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
+      />
       <main className="home">
         <div>
           <div className="status">
@@ -35,6 +65,9 @@ export default function Home() {
             </span>
             <span>Just ask.</span>
           </h1>
+          <p className="lede">
+            A Claude connector for Apple Calendar, Reminders, Notes and Contacts, on any device you use Claude.
+          </p>
           <div className="actions">
             <Link href="/sign-in" className="btn btn-primary btn-lg">
               Get Started{" "}

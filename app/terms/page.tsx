@@ -1,7 +1,11 @@
 import Link from "next/link";
 import { CONTACT_EMAIL, POLICY_UPDATED } from "@/lib/legal";
 
-export const metadata = { title: "Terms of Service" };
+export const metadata = {
+  title: "Terms of Service",
+  description: "The terms for using RezPoint MCP, the Claude connector for Apple Calendar, Reminders, Notes and Contacts.",
+  alternates: { canonical: "/terms" },
+};
 
 export default function TermsPage() {
   return (

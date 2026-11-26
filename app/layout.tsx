@@ -2,13 +2,36 @@ import { ClerkProvider } from "@clerk/nextjs";
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import Link from "next/link";
+import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import SiteHeader from "@/components/site-header";
+import { INDEXABLE, SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/site";
 import "./globals.css";
 
-export const metadata = {
-  title: { default: "RezPointMCP", template: "%s · RezPointMCP" },
-  description: "RezPointMCP lets Claude manage your Apple Calendar, Reminders and Notes.",
+export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
+  title: { default: SITE_TITLE, template: `%s · ${SITE_NAME}` },
+  description: SITE_DESCRIPTION,
+  applicationName: SITE_NAME,
+  keywords: [
+    "Claude connector",
+    "MCP server",
+    "Apple Calendar",
+    "Apple Reminders",
+    "Apple Notes",
+    "iCloud",
+    "Claude AI",
+    "RezPoint",
+  ],
+  openGraph: {
+    type: "website",
+    siteName: SITE_NAME,
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    locale: "en_US",
+  },
+  twitter: { card: "summary_large_image", title: SITE_TITLE, description: SITE_DESCRIPTION },
+  robots: INDEXABLE ? { index: true, follow: true } : { index: false, follow: false },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
