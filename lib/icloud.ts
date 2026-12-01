@@ -2,6 +2,7 @@ import ICAL from "ical.js";
 import { type DAVCalendar, createDAVClient } from "tsdav";
 import { type Repeat, describeRepeat, toRRule } from "./recurrence";
 import { addDays, dateInZone, formatInZone, isDateOnly, isValidTimeZone, parseInZone } from "./tz";
+import { buildVTimezone } from "./vtimezone";
 
 // Apple Calendar via iCloud CalDAV, used when the user connected iCloud with
 // an app-specific password. Works without a Mac.
@@ -86,19 +87,36 @@ function registerTimezones(vcal: ICAL.Component) {
   }
 }
 
+/** Parse calendar data, filling in VTIMEZONEs it references but leaves out. */
+function parseCalendar(data: string) {
+  const vcal = ICAL.Component.fromString(data);
+  registerTimezones(vcal);
+  addMissingTimezones(vcal);
+  return vcal;
+}
+
 type When = { date: string } | { dateTime: Date };
+
+/** TZID of a date-time: its zone's, the raw TZID when ical.js had no VTIMEZONE for it, or "floating". */
+function tzidOf(t: ICAL.Time): string | undefined {
+  const id = t.zone?.tzid;
+  return id && id !== "floating" ? id : ((t as unknown as { timezone?: string }).timezone ?? id);
+}
+
+const isUtc = (tzid: string | undefined) => !!tzid && /^(UTC|Z|GMT|Etc\/UTC|Etc\/GMT)$/i.test(tzid);
 
 /** ICAL.Time -> absolute instant (or all-day date), honouring TZID/floating times. */
 function whenOf(t: ICAL.Time, userTz: string): When {
   if (t.isDate) return { date: t.toString().slice(0, 10) };
-  // `timezone` holds the raw TZID when ical.js had no VTIMEZONE for it.
-  const tzid = t.zone?.tzid ?? (t as unknown as { timezone?: string }).timezone;
-  if (tzid === "UTC" || tzid === "Z") return { dateTime: t.toJSDate() };
-  if (tzid && tzid !== "floating" && ICAL.TimezoneService.has(tzid)) return { dateTime: t.toJSDate() };
-  // Unregistered TZID: try it as an IANA name; floating times use the user's zone.
+  const tzid = tzidOf(t);
+  if (isUtc(tzid)) return { dateTime: t.toJSDate() };
   const naive = t.toString().replace(/Z$/, "").slice(0, 19);
-  const zone = tzid && tzid !== "floating" && isValidTimeZone(tzid) ? tzid : userTz;
-  return { dateTime: parseInZone(naive, zone) };
+  // IANA names are read with the runtime's own zone data: VTIMEZONEs in calendar data
+  // are often cut short, and ical.js keeps the first one it sees per name.
+  if (tzid && tzid !== "floating" && isValidTimeZone(tzid)) return { dateTime: parseInZone(naive, tzid) };
+  if (tzid && tzid !== "floating" && ICAL.TimezoneService.has(tzid)) return { dateTime: t.toJSDate() };
+  // Floating times (and unknown zones) use the user's zone.
+  return { dateTime: parseInZone(naive, userTz) };
 }
 
 function fmt(w: When, tz: string) {
@@ -176,8 +194,7 @@ function instant(w: When) {
 
 /** Expand one calendar object into the occurrences overlapping [from, to). */
 function occurrences(data: string, url: string, calendar: string, from: Date, to: Date, tz: string): EventOut[] {
-  const vcal = ICAL.Component.fromString(data);
-  registerTimezones(vcal);
+  const vcal = parseCalendar(data);
   const vevents = vcal.getAllSubcomponents("vevent");
   const master = vevents.find((v) => !v.hasProperty("recurrence-id"));
   if (!master) return [];
@@ -204,14 +221,80 @@ function occurrences(data: string, url: string, calendar: string, from: Date, to
   return out;
 }
 
-function toIcalTime(value: string, tz: string, allDay: boolean): ICAL.Time {
+const zones = new Map<string, ICAL.Timezone>();
+
+/** Zone for writing local times in `tz`. Not added to ICAL.TimezoneService, which every user shares. */
+function icalZone(tz: string, year: number) {
+  const key = `${tz}|${year}`;
+  let zone = zones.get(key);
+  if (!zone) {
+    zone = new ICAL.Timezone({ component: ICAL.Component.fromString(buildVTimezone(tz, year)), tzid: tz });
+    zones.set(key, zone);
+  }
+  return zone;
+}
+
+/**
+ * An instant as local wall time in `zone` (written as DTSTART;TZID=zone:...), so
+ * repeat rules (weekdays, day of month) and DST follow that zone's dates, not UTC's.
+ */
+function timeIn(at: Date, zone: string): ICAL.Time {
+  if (isUtc(zone)) return ICAL.Time.fromJSDate(at, true);
+  const local = formatInZone(at, zone);
+  const [y, mo, d, h, mi, sec] = local.slice(0, 19).split(/[-T:]/).map(Number);
+  return ICAL.Time.fromData({ year: y, month: mo, day: d, hour: h, minute: mi, second: sec, isDate: false }, icalZone(zone, y));
+}
+
+/** `value` (read in `tz`) as an all-day DATE, or a date-time in `zone`. */
+function toIcalTime(value: string, tz: string, allDay: boolean, zone = tz): ICAL.Time {
   if (allDay) return ICAL.Time.fromDateString(isDateOnly(value) ? value : dateInZone(parseInZone(value, tz), tz));
-  return ICAL.Time.fromJSDate(parseInZone(value, tz), true);
+  return timeIn(parseInZone(value, tz), zone);
+}
+
+/** Default end: the next day for all-day events, one hour later (in real time) otherwise. */
+function endAfter(start: ICAL.Time, tz: string): ICAL.Time {
+  if (start.isDate) {
+    const end = start.clone();
+    end.adjust(1, 0, 0, 0);
+    return end;
+  }
+  const w = whenOf(start, tz) as { dateTime: Date };
+  const zone = tzidOf(start);
+  return timeIn(new Date(w.dateTime.getTime() + 3600000), zone && isValidTimeZone(zone) ? zone : "UTC");
 }
 
 function setTime(comp: ICAL.Component, name: "dtstart" | "dtend", t: ICAL.Time) {
   comp.removeAllProperties(name);
-  comp.addPropertyWithValue(name, t);
+  const prop = comp.addPropertyWithValue(name, t);
+  // addPropertyWithValue doesn't write the TZID; UTC and floating times have none.
+  const tzid = tzidOf(t);
+  if (!t.isDate && tzid && tzid !== "floating" && !isUtc(tzid)) prop.setParameter("tzid", tzid);
+}
+
+/**
+ * Add a VTIMEZONE for every IANA TZID the events use that the calendar data
+ * doesn't define yet (RFC 5545 requires one per TZID), keeping VTIMEZONEs first.
+ * Reads the raw values, so it also works on freshly parsed data before ical.js
+ * resolves any times.
+ */
+function addMissingTimezones(vcal: ICAL.Component) {
+  const defined = new Set(vcal.getAllSubcomponents("vtimezone").map((z) => String(z.getFirstPropertyValue("tzid"))));
+  const needed = new Map<string, number>(); // TZID -> earliest year used
+  for (const ev of vcal.getAllSubcomponents("vevent")) {
+    for (const name of ["dtstart", "dtend", "recurrence-id", "exdate", "rdate"]) {
+      for (const prop of ev.getAllProperties(name)) {
+        const tzid = prop.getParameter("tzid");
+        if (typeof tzid !== "string" || defined.has(tzid) || !isValidTimeZone(tzid)) continue;
+        const year = Number(String(prop.jCal[3] ?? "").slice(0, 4)) || new Date().getUTCFullYear();
+        needed.set(tzid, Math.min(year, needed.get(tzid) ?? year));
+      }
+    }
+  }
+  if (!needed.size) return;
+  const others = vcal.getAllSubcomponents().filter((c) => c.name !== "vtimezone");
+  for (const c of others) vcal.removeSubcomponent(c);
+  for (const [tzid, year] of needed) vcal.addSubcomponent(ICAL.Component.fromString(buildVTimezone(tzid, year)));
+  for (const c of others) vcal.addSubcomponent(c);
 }
 
 function setText(comp: ICAL.Component, name: string, value: string | undefined) {
@@ -313,8 +396,7 @@ async function loadObject(s: Session, id: string) {
     throw err;
   }
   if (!obj?.data) throw new Error(`No event with id ${id}. It may have been deleted.`);
-  const vcal = ICAL.Component.fromString(obj.data);
-  registerTimezones(vcal);
+  const vcal = parseCalendar(obj.data);
   const master = vcal.getAllSubcomponents("vevent").find((v) => !v.hasProperty("recurrence-id"));
   if (!master) throw new Error("That calendar item isn't an event.");
   return { cal, obj, vcal, master };
@@ -391,6 +473,7 @@ export const icloudCalendar = {
   ) {
     const tz = ctx.timeZone;
     const allDay = p.all_day ?? (isDateOnly(p.start) && (!p.end || isDateOnly(p.end)));
+    // Timed events are stored in the user's zone, not UTC, so "Mon–Fri at 7 PM" repeats on local weekdays.
     const start = toIcalTime(p.start, tz, allDay);
     let end: ICAL.Time;
     if (p.end) {
@@ -398,9 +481,7 @@ export const icloudCalendar = {
       // Users give an inclusive last day for all-day events; DTEND is exclusive.
       if (allDay) end.adjust(1, 0, 0, 0);
     } else {
-      end = start.clone();
-      if (allDay) end.adjust(1, 0, 0, 0);
-      else end.adjust(0, 1, 0, 0);
+      end = endAfter(start, tz);
     }
     if (end.compare(start) <= 0) throw new Error("end must be after start");
 
@@ -427,6 +508,7 @@ export const icloudCalendar = {
       vevent.addSubcomponent(alarm);
     }
     vcal.addSubcomponent(vevent);
+    addMissingTimezones(vcal);
 
     const s = await connect(ctx.creds);
     const cal = findCalendar(s, p.calendar);
@@ -461,6 +543,14 @@ export const icloudCalendar = {
     const event = new ICAL.Event(master);
     const wasAllDay = event.startDate.isDate;
     const allDay = p.all_day ?? (p.start ? isDateOnly(p.start) || (wasAllDay && !p.start.includes("T")) : wasAllDay);
+    // New times go in the event's own zone, or the user's when it has none or is in UTC.
+    const startTzid = wasAllDay ? undefined : tzidOf(event.startDate);
+    const zone = startTzid && !isUtc(startTzid) && isValidTimeZone(startTzid) ? startTzid : tz;
+    const timesChange = p.start !== undefined || p.end !== undefined || p.all_day !== undefined;
+    // Series stored in UTC (as this connector used to write them) repeat on UTC dates, so
+    // evening times landed a day early. Re-anchor them in the user's zone when their
+    // times or repeat change; the moment stays the same.
+    const toLocal = !wasAllDay && !allDay && isUtc(startTzid) && (timesChange || !!p.repeat);
 
     setText(master, "summary", p.title);
     setText(master, "location", p.location);
@@ -468,33 +558,38 @@ export const icloudCalendar = {
     setText(master, "url", p.url);
     setAttendees(master, ctx.creds.appleId, p.attendees);
 
-    if (p.start !== undefined || p.end !== undefined || p.all_day !== undefined) {
+    if (timesChange || toLocal) {
       const oldDuration = event.duration;
-      const start = p.start !== undefined ? toIcalTime(p.start, tz, allDay) : event.startDate;
-      if (p.all_day !== undefined && p.start === undefined) {
-        // Switching between all-day and timed without a new start.
+      let newStart: ICAL.Time;
+      if (p.start !== undefined) {
+        newStart = toIcalTime(p.start, tz, allDay, zone);
+      } else if (p.all_day !== undefined || toLocal) {
+        // Same start re-expressed: switching between all-day and timed, or moving out of UTC.
         const w = whenOf(event.startDate, tz);
-        const iso = "date" in w ? w.date : formatInZone(w.dateTime, tz);
-        setTime(master, "dtstart", toIcalTime(iso, tz, allDay));
+        newStart = toIcalTime("date" in w ? w.date : formatInZone(w.dateTime, tz), tz, allDay, zone);
       } else {
-        setTime(master, "dtstart", start);
+        newStart = event.startDate;
       }
-      const newStart = master.getFirstPropertyValue("dtstart") as ICAL.Time;
-      let end: ICAL.Time;
+      const oldEnd = event.endDate;
+      setTime(master, "dtstart", newStart);
+      let end: ICAL.Time | null;
       if (p.end !== undefined) {
-        end = toIcalTime(p.end, tz, allDay);
+        end = toIcalTime(p.end, tz, allDay, zone);
         if (allDay) end.adjust(1, 0, 0, 0);
       } else if (allDay !== wasAllDay) {
-        end = newStart.clone();
-        if (allDay) end.adjust(1, 0, 0, 0);
-        else end.adjust(0, 1, 0, 0);
+        end = endAfter(newStart, tz);
+      } else if (toLocal && p.start === undefined) {
+        // Only the zone changed: keep the end moment, in the start's zone (a DURATION needs nothing).
+        end = master.hasProperty("dtend") ? timeIn((whenOf(oldEnd, tz) as { dateTime: Date }).dateTime, zone) : null;
       } else {
         end = newStart.clone();
         end.addDuration(oldDuration);
       }
-      if (end.compare(newStart) <= 0) throw new Error("end must be after start");
-      master.removeAllProperties("duration");
-      setTime(master, "dtend", end);
+      if (end) {
+        if (end.compare(newStart) <= 0) throw new Error("end must be after start");
+        master.removeAllProperties("duration");
+        setTime(master, "dtend", end);
+      }
     }
 
     if (p.repeat !== undefined) {
@@ -512,6 +607,7 @@ export const icloudCalendar = {
     master.removeAllProperties("sequence");
     master.addPropertyWithValue("sequence", seq + 1);
     touch(master);
+    addMissingTimezones(vcal);
 
     await ensureOk(
       await s.client.updateCalendarObject({ calendarObject: { url: obj.url, etag: obj.etag, data: vcal.toString() } }),
@@ -549,8 +645,7 @@ export const icloudCalendar = {
 
     if (u.kind === "restore") {
       const current = await loadObject(s, u.url);
-      const vcal = ICAL.Component.fromString(u.data);
-      registerTimezones(vcal);
+      const vcal = parseCalendar(u.data);
       const master = vcal.getAllSubcomponents("vevent").find((v) => !v.hasProperty("recurrence-id"));
       if (!master) throw new Error("The saved version of this event is unreadable.");
       // Put the old details back as a newer revision so other devices accept it.
