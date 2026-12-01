@@ -57,10 +57,32 @@ export async function handleMcp(req: Request, token: string | undefined) {
   const handler = createMcpHandler((server) => registerAppleTools(server, ctx), {
     serverInfo: { name: "rezpointmcp", version: "0.5.0" },
     instructions: INSTRUCTIONS,
+    // The tool list never changes, so there's nothing to notify about. A
+    // subscriptions/listen stream would only be held open until Vercel kills the
+    // function at maxDuration (logged as a timeout), then the client reconnects.
+    capabilities: { tools: { listChanged: false } },
+    maxSubscriptions: 0,
   });
+  const label = await requestLabel(req);
+  const started = Date.now();
   const res = await handler(req);
+  if (label) console.log(`mcp ${label} ${res.status} ${Date.now() - started}ms`);
   for (const [k, v] of Object.entries(CORS_HEADERS)) res.headers.set(k, v);
   return res;
+}
+
+/** "tools/call calendar_list_events" for a JSON-RPC POST (method and tool name only, never arguments). */
+async function requestLabel(req: Request) {
+  if (req.method !== "POST" || !(req.headers.get("content-type") ?? "").includes("application/json")) return null;
+  try {
+    const body = (await req.clone().json()) as { method?: unknown; params?: { name?: unknown } } | unknown[];
+    if (Array.isArray(body)) return "batch";
+    const method = typeof body?.method === "string" ? body.method : "response";
+    const tool = method === "tools/call" && typeof body.params?.name === "string" ? ` ${body.params.name}` : "";
+    return `${method}${tool}`;
+  } catch {
+    return null;
+  }
 }
 
 type McpContextRow = {
