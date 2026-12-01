@@ -1,26 +1,44 @@
 // IANA time zone helpers built on Intl (no dependencies).
 
+const validity = new Map<string, boolean>();
+
 export function isValidTimeZone(tz: string) {
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: tz });
-    return true;
-  } catch {
-    return false;
+  let ok = validity.get(tz);
+  if (ok === undefined) {
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: tz });
+      ok = true;
+    } catch {
+      ok = false;
+    }
+    if (validity.size < 1000) validity.set(tz, ok);
   }
+  return ok;
+}
+
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+function formatter(tz: string) {
+  let f = formatters.get(tz);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-US", {
+      timeZone: tz,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+    formatters.set(tz, f);
+  }
+  return f;
 }
 
 /** Offset of `tz` from UTC at `date`, in minutes (e.g. -240 for EDT). */
 export function offsetMinutes(date: Date, tz: string) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: tz,
-    hourCycle: "h23",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  }).formatToParts(date);
+  const parts = formatter(tz).formatToParts(date);
   const get = (t: string) => Number(parts.find((p) => p.type === t)?.value);
   const asUtc = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second"));
   return Math.round((asUtc - Math.floor(date.getTime() / 1000) * 1000) / 60000);
@@ -76,4 +94,36 @@ export function addDays(date: string, days: number) {
   const [y, m, d] = date.split("-").map(Number);
   const t = new Date(Date.UTC(y, m - 1, d + days));
   return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`;
+}
+
+export type OffsetTransition = { at: Date; from: number; to: number };
+
+/** Changes of `tz`'s UTC offset in [from, to): DST starts and ends, and permanent shifts. */
+export function offsetTransitions(tz: string, from: Date, to: Date): OffsetTransition[] {
+  const DAY = 86400000;
+  const MINUTE = 60000;
+  const out: OffsetTransition[] = [];
+  let t = Math.floor(from.getTime() / MINUTE) * MINUTE;
+  let off = offsetMinutes(new Date(t), tz);
+  while (t < to.getTime()) {
+    const next = Math.min(t + DAY, to.getTime());
+    const nextOff = offsetMinutes(new Date(next), tz);
+    if (nextOff !== off) {
+      // The offset is `off` at lo and something else at hi: narrow to the minute.
+      let lo = t;
+      let hi = next;
+      while (hi - lo > MINUTE) {
+        const mid = lo + Math.floor((hi - lo) / 2 / MINUTE) * MINUTE;
+        if (offsetMinutes(new Date(mid), tz) === off) lo = mid;
+        else hi = mid;
+      }
+      const after = offsetMinutes(new Date(hi), tz);
+      out.push({ at: new Date(hi), from: off, to: after });
+      t = hi;
+      off = after;
+      continue;
+    }
+    t = next;
+  }
+  return out;
 }
