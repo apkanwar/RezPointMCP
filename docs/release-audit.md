@@ -23,13 +23,13 @@ Checklist: *Catch All Mary's* (legal, privacy, security, accessibility and relea
 
 | Status | Count |
 |---|---:|
-| PASS | 38 |
-| NEEDS ATTENTION | 9 |
+| PASS | 40 |
+| NEEDS ATTENTION | 7 |
 | N/A | 6 |
 | LEGAL REVIEW | 9 |
 | NOT VERIFIED | 6 |
 
-Rows marked "PASS / LEGAL REVIEW" are counted as PASS here and listed again under LEGAL REVIEW below. "PASS\*" rows depend on NA-1.
+Rows marked "PASS / LEGAL REVIEW" are counted as PASS here and listed again under LEGAL REVIEW below.
 
 ## What changed in this branch
 
@@ -73,11 +73,11 @@ Rows marked "PASS / LEGAL REVIEW" are counted as PASS here and listed again unde
 | Terms of service | PASS / LEGAL REVIEW | `app/terms/page.tsx`: operator, 18+, auto-renewal, cancellation, refunds, Ontario law, consumer-rights carve-out. Enforceability needs review |
 | Refund and cancellation | PASS | Terms `#billing`; Stripe portal |
 | Cookie / tracking notice | PASS | Privacy policy "Cookies": only Clerk session cookies, Stripe checkout cookies and one localStorage key. No banner, since nothing non-essential is used |
-| Business identification | NEEDS ATTENTION | Name and jurisdiction are shown in the footer and policies; postal address and phone are not (NA-2) |
+| Business identification | NEEDS ATTENTION | "© RezPoint Inc." in the footer; operator, jurisdiction and contact email in the Privacy Policy and Terms. Postal address and phone are not shown (NA-2) |
 | Pricing disclosures | PASS | Landing table and disclosure, Pro modal `modal-terms`, Stripe `custom_text[submit][message]` |
 | Tax obligations | LEGAL REVIEW | Stripe Tax isn't enabled; GST/HST registration and foreign digital-services tax are not assessed (LR-2) |
 | AI / product disclaimer | PASS | The consent screen and privacy policy say results go to Claude; Terms "Changes made on your behalf" |
-| Policies reachable | PASS | Footer on every page; Terms linked from the modal and pricing |
+| Policies reachable | PASS | Privacy Policy in the footer on every page (owner chose a two-item footer); Terms linked from the pricing disclosure, the Pro modal and the Privacy Policy |
 
 ### Stage 2B: privacy and data protection
 
@@ -89,9 +89,9 @@ Rows marked "PASS / LEGAL REVIEW" are counted as PASS here and listed again unde
 | Third-party SDK audit | PASS | Clerk, Stripe.js (now only at checkout), Vercel Analytics and Speed Insights (cookieless). Google Fonts removed |
 | Vendor agreements (DPAs) | NOT VERIFIED | Vercel, Supabase, Clerk and Stripe DPAs not checked (NV-1) |
 | Cross-border | PASS | "Where it's stored" section; Supabase region confirmed as us-east-1 |
-| Retention | NEEDS ATTENTION | Implemented in `20261202000000_retention_cleanup.sql`, **not yet applied** (NA-1) |
+| Retention | PASS | `retention_cleanup` applied to production on December 2, 2026. The `rezpoint-daily-cleanup` cron job runs at 04:23 UTC; a manual first run returned without error (NA-1) |
 | Access / correction | PASS | Email process with a 30-day reply; email changed in Clerk, time zone on the dashboard |
-| Deletion | PASS* | Self-serve deletion in code. \*The migration is not yet applied; Clerk's built-in delete must be turned off (NA-3) |
+| Deletion | PASS | Settings → Delete account; `account_delete` applied to production. Clerk's own delete section is hidden (NA-3) |
 | Deletion propagation | PASS | The user row cascades to accounts, commands, codes, tokens, activity and usage. Stripe keeps billing records (disclosed); backups roll off (disclosed) |
 | Privacy contact | LEGAL REVIEW | Contact email is published; PIPEDA requires a designated accountable individual (LR-4) |
 | Breach response | NEEDS ATTENTION | Policy commits to PIPEDA notification; no written runbook or breach log yet (NA-4) |
@@ -138,7 +138,7 @@ Rows marked "PASS / LEGAL REVIEW" are counted as PASS here and listed again unde
 |---|---|---|
 | Fonts licensed | PASS | Montserrat and Rubik, SIL Open Font License (self-hosted) |
 | Icons | LEGAL REVIEW | `components/app-icons.tsx` draws original icons in the style of Apple's apps (LR-7) |
-| Trademark notice | PASS | Footer and Terms disclaim affiliation with Apple and Anthropic |
+| Trademark notice | PASS | Terms disclaim affiliation with Apple and Anthropic |
 | Dependency licences | NOT VERIFIED | No licence scan run (NV-2) |
 
 ### Stage 2J: accessibility (target WCAG 2.2 AA)
@@ -172,13 +172,13 @@ Rows marked "PASS / LEGAL REVIEW" are counted as PASS here and listed again unde
 
 ## Detailed findings (not PASS)
 
-**NA-1. Retention and deletion migrations not yet applied**
-- **Status:** NEEDS ATTENTION
-- **Priority:** Blocker for merge.
-- **Applicability:** the privacy policy now states retention periods and self-serve deletion that only exist once the migrations run.
-- **Evidence:** `supabase/migrations/20261202000000_retention_cleanup.sql` and `20261202000100_account_delete_and_password_purge.sql`.
-- **Action:** apply both to Supabase project `uzsheoxxynkdfsujiezf` in order, before deploying this branch. Then check that `select * from cron.job where jobname = 'rezpoint-daily-cleanup'` returns a row, and run `select private.daily_cleanup();` once.
-- **Owner:** RezPoint Inc.
+**NA-1. Retention and deletion migrations**
+- **Status:** PASS (applied December 2, 2026; was NEEDS ATTENTION).
+- **Evidence:** both migrations are applied to Supabase project `uzsheoxxynkdfsujiezf` as `retention_cleanup` and `account_delete_and_password_purge`.
+  - `cron.job` has `rezpoint-daily-cleanup`, running `23 4 * * *`.
+  - A first run of `private.daily_cleanup()` removed 94 OAuth tokens that had been revoked or expired for more than 30 days, 1 expired authorization code and 1 stale rate-limit row.
+  - `public.users` now has only `id`, `email` and `created_at`. `public.sessions` and `private.new_session` are gone, and `public.account_delete` exists. Both existing users and accounts are intact.
+  - Before replacing it, the live `account_for_clerk` was checked: it matched the repository version apart from the password column.
 
 **NA-2. Business address and phone not shown**
 - **Status:** NEEDS ATTENTION / LEGAL REVIEW
@@ -188,10 +188,10 @@ Rows marked "PASS / LEGAL REVIEW" are counted as PASS here and listed again unde
 - **Reference:** Ontario *Consumer Protection Act, 2002* and O. Reg. 17/05 (or their current successors).
 
 **NA-3. Clerk's built-in "Delete account" bypasses cleanup**
-- **Status:** NEEDS ATTENTION
-- **Priority:** High.
-- **Issue:** if Clerk's own option is on, a user can delete their sign-in while their data, tokens and subscription remain.
-- **Action:** in the Clerk dashboard (*User & authentication → Account deletion*), turn off self-service deletion so it goes through *Settings → Delete account*.
+- **Status:** PASS (mitigated in code).
+- **Issue:** if Clerk's own option is on, a user could delete their sign-in while their data, tokens and subscription remain.
+- **Fix:** `app/layout.tsx` hides Clerk's deletion section in the account window (`appearance.elements.profileSection__danger`, a Clerk `ProfileSectionId`). Users delete through *Settings → Delete account*, which removes their data and checks billing.
+- **Recommended:** also switch off self-service deletion in the Clerk dashboard, so Clerk's API refuses it too. The dashboard isn't reachable from this environment.
 
 **NA-4. No breach response runbook or breach log**
 - **Status:** NEEDS ATTENTION

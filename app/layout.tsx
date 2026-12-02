@@ -6,7 +6,7 @@ import type { Metadata } from "next";
 import { Montserrat, Rubik } from "next/font/google";
 import type { ReactNode } from "react";
 import SiteHeader from "@/components/site-header";
-import { CONTACT_EMAIL, JURISDICTION, OPERATOR } from "@/lib/legal";
+import { OPERATOR } from "@/lib/legal";
 import { INDEXABLE, SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/site";
 import "./globals.css";
 
@@ -70,6 +70,11 @@ export default function RootLayout({ children }: { children: ReactNode }) {
               fontFamily: "var(--font-montserrat), Montserrat, system-ui, sans-serif",
               borderRadius: "12px",
             },
+            elements: {
+              // Accounts are deleted from Settings → Delete account, which also removes the
+              // user's data and checks billing; hide Clerk's own deletion section.
+              profileSection__danger: { display: "none" },
+            },
           }}
         >
           <SiteHeader />
@@ -77,17 +82,11 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         </ClerkProvider>
         <footer className="site-footer">
           <p>
-            © {new Date().getFullYear()} {OPERATOR} · {JURISDICTION}
+            © {new Date().getFullYear()} {OPERATOR}
           </p>
           <nav className="footer-links" aria-label="Legal">
             <Link href="/privacy">Privacy Policy</Link>
-            <Link href="/terms">Terms of Service</Link>
-            <a href={`mailto:${CONTACT_EMAIL}`}>Contact</a>
           </nav>
-          <p className="footer-note">
-            Apple, iCloud, Calendar, Reminders and Notes are trademarks of Apple Inc. Claude is a trademark of Anthropic.
-            RezPoint MCP isn&rsquo;t affiliated with or endorsed by Apple or Anthropic.
-          </p>
         </footer>
         <Analytics />
         <SpeedInsights />

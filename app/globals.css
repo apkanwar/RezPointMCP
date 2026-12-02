@@ -438,8 +438,6 @@ code { background: var(--code); border-radius: 6px; padding: 1px 5px; font: 13px
 .skip-link:focus { top: 12px; text-decoration: none; }
 .home-wrap { width: 100%; }
 
-/* Footer: legal identification and trademark note */
-.footer-note { flex-basis: 100%; font-size: 12px; line-height: 1.6; }
 
 /* Plans: currency and renewal disclosure */
 .disclosure { max-width: 820px; margin: -56px auto 72px; padding: 0 20px; color: var(--muted); font-size: 13px; line-height: 1.6; }
