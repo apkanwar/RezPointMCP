@@ -467,3 +467,4 @@ code { background: var(--code); border-radius: 6px; padding: 1px 5px; font: 13px
 .clerk-confirm label { font-size: 13px; margin: 10px 0 6px; }
 .clerk-confirm input { padding: 8px 10px; background: #fff; }
 .clerk-confirm .actions { margin-top: 12px; }
+.disclosure a, .modal .hint a, .consent .hint a { text-decoration: underline; text-underline-offset: 3px; }

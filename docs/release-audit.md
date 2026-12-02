@@ -23,8 +23,8 @@ Checklist: *Catch All Mary's* (legal, privacy, security, accessibility and relea
 
 | Status | Count |
 |---|---:|
-| PASS | 41 |
-| NEEDS ATTENTION | 7 |
+| PASS | 38 |
+| NEEDS ATTENTION | 9 |
 | N/A | 6 |
 | LEGAL REVIEW | 9 |
 | NOT VERIFIED | 6 |
@@ -33,11 +33,9 @@ Rows marked "PASS / LEGAL REVIEW" are counted as PASS here and listed again unde
 
 ## What changed in this branch
 
-- **Design:** a new dark-only design system.
-  - Accessible blues: buttons are #0a6bd6 with white text (5.1:1) and links #6cb6ff (8:1).
-  - Rubik and Public Sans are self-hosted with `next/font`, so there are no runtime Google requests.
-  - Removed: the pulsing "live" dot, the pill above the headline, frosted glass, nested cards and entrance animations.
-  - The landing page is product-led: a real example request with the connector's actual tool names, an apps table, how it works, what RezPoint keeps, and a pricing comparison with renewal disclosure.
+- **Design:** the original design is kept, by the owner's choice. A redesign was tried first, then reverted.
+  - The same fonts, Montserrat and Rubik, are now self-hosted with `next/font`, so pages no longer contact Google Fonts.
+  - The original colours mean some contrast findings remain (NA-9).
 - **Disclosures:**
   - The consent screen now lists Contacts and says the connecting app receives results.
   - The Pro modal, landing page and Stripe checkout state USD, automatic renewal and cancellation.
@@ -47,11 +45,13 @@ Rows marked "PASS / LEGAL REVIEW" are counted as PASS here and listed again unde
 - **Legacy auth:** the password hash and lockout columns, the `sessions` table and `new_session` are dropped. Production had no bcrypt hashes left; both users had the `!clerk` placeholder.
 - **Stripe.js** loads only when checkout opens (`@stripe/stripe-js/pure`).
 - **Dependencies:** `next` 16.4.5, `@modelcontextprotocol/server` 2.3.0 and `zod` 4.6.6 clear every production `npm audit` advisory (NA-7).
-- **Accessibility:**
-  - Complete ARIA tabs (roving tabindex; arrows, Home and End).
+- **Accessibility (no visual change):**
+  - Complete ARIA tabs (roving tabindex; arrows, Home and End) inside a nav landmark.
   - A polite live region for polled connection status.
-  - Skip link, one h1 per page and `:focus-visible` outlines.
-  - Targets of at least 24px, and reflow at 320px.
+  - A skip link that only appears on keyboard focus.
+  - One h1 per page, styled at the old size, and hidden section headings for a valid heading order.
+  - Screen-reader text for the Pro star and tab counts.
+  - Underlines on the links added inside the disclosures.
 
 ## Checklist results
 
@@ -111,7 +111,7 @@ Rows marked "PASS / LEGAL REVIEW" are counted as PASS here and listed again unde
 | Subscription terms before purchase | PASS | Modal, pricing table, Stripe custom text |
 | Cancellation as easy as signup | PASS | Billing portal linked from the account menu |
 | No dark patterns / fake reviews / scarcity | PASS | No testimonials, counts or timers. The yearly "N months free" is now calculated from the prices |
-| Unsupported claims | PASS | "Works wherever you use Claude" replaced with accurate iCloud vs Mac wording |
+| Unsupported claims | NEEDS ATTENTION | The original pill "Free to use · works wherever you use Claude" is kept. Reminders and Notes also need a Mac (NA-10) |
 | Payment handling | PASS | Stripe-hosted checkout; no card data stored |
 | EU/UK withdrawal right | LEGAL REVIEW | Only if those markets are targeted (LR-6) |
 
@@ -136,7 +136,7 @@ Rows marked "PASS / LEGAL REVIEW" are counted as PASS here and listed again unde
 
 | Item | Status | Evidence |
 |---|---|---|
-| Fonts licensed | PASS | Rubik and Public Sans, SIL Open Font License |
+| Fonts licensed | PASS | Montserrat and Rubik, SIL Open Font License (self-hosted) |
 | Icons | LEGAL REVIEW | `components/app-icons.tsx` draws original icons in the style of Apple's apps (LR-7) |
 | Trademark notice | PASS | Footer and Terms disclaim affiliation with Apple and Anthropic |
 | Dependency licences | NOT VERIFIED | No licence scan run (NV-2) |
@@ -145,13 +145,13 @@ Rows marked "PASS / LEGAL REVIEW" are counted as PASS here and listed again unde
 
 | Item | Status | Evidence |
 |---|---|---|
-| Automated checks | PASS | axe-core (WCAG 2.0, 2.1 and 2.2 A/AA plus best practice) at 1440px and 390px on `/`, `/privacy`, `/terms`, dashboard Setup and Activity, and consent: **0 violations** |
-| Contrast | PASS | Text tokens ≥ 7:1; buttons 5.1:1; status tags ≥ 4.5:1 |
+| Automated checks | NEEDS ATTENTION | axe-core (WCAG 2.0, 2.1 and 2.2 A/AA plus best practice) at 1440px and 390px on `/`, `/privacy`, `/terms`, dashboard Setup and consent. The only remaining rule is `color-contrast`, from the original palette (NA-9) |
+| Contrast | NEEDS ATTENTION | Original #0099ff text and buttons (about 2.8–3:1) and muted #7a8aab text (about 3.3:1) are below AA; owner's design choice (NA-9) |
 | Keyboard | PASS | Scripted: tabs (arrows, Home, End, single tab stop), skip link first, Pro modal (named, arrow keys, Escape) |
-| Focus visible | PASS | Global `:focus-visible` outline (#4db0ff, 2px) |
+| Focus visible | PASS | Browser default outlines on links and buttons; inputs show the original focus ring (faint; see NA-9) |
 | Live regions | PASS | Polled status, upgrade notice and time-zone error announce |
 | Reflow and zoom | PASS | No horizontal scroll at 320px on all tested pages |
-| Reduced motion | PASS | No entrance animations; reduced-motion guard kept |
+| Reduced motion | PASS | The original `prefers-reduced-motion` guard turns off the entrance animations and the pulsing dot |
 | Screen reader testing | NOT VERIFIED | VoiceOver or NVDA not run here (NV-3) |
 | Clerk widgets | NOT VERIFIED | Clerk's sign-in card can't run without real keys here |
 
@@ -210,7 +210,7 @@ Rows marked "PASS / LEGAL REVIEW" are counted as PASS here and listed again unde
 - **Action:** apply `check_rate_limit` per IP and token on `/oauth/token`, `/oauth/revoke` and `/api/mcp`.
 
 **NA-7. Known-vulnerable dependencies**
-- **Status:** PASS (fixed in branch `claude/awesome-galileo-7lp29y`; was NEEDS ATTENTION).
+- **Status:** PASS (fixed in this branch, cherry-picked from `claude/awesome-galileo-7lp29y`; was NEEDS ATTENTION).
 - **Priority:** High (pre-existing).
 - **Evidence before:** `npm audit --omit=dev` found 1 critical and 4 high.
 - **Fix:** upgraded each package to the smallest version that clears its advisories.
@@ -247,6 +247,24 @@ Rows marked "PASS / LEGAL REVIEW" are counted as PASS here and listed again unde
 - **Priority:** Low (pre-existing).
 - **Action:** stream with a byte cap in `lib/oauth.ts`.
 
+**NA-9. Colour contrast below WCAG AA (owner's design choice)**
+- **Status:** NEEDS ATTENTION
+- **Priority:** Medium.
+- **Evidence:**
+  - axe `color-contrast` on every page, mostly the #0099ff brand blue.
+  - White on #0099ff primary buttons is 3.0:1.
+  - #0099ff links on #f5f8ff are 2.8:1.
+  - Muted #7a8aab text is about 3.3:1.
+  - The input focus ring is faint.
+- **Context:** a redesign that fixed these was declined in favour of the original look.
+- **Action (if reconsidered):** a slightly deeper blue for text and button backgrounds only (for example #0077cc), and a darker muted grey (#5b6a87). The brand mark can keep #0099ff.
+
+**NA-10. Hero pill: "works wherever you use Claude"**
+- **Status:** NEEDS ATTENTION
+- **Priority:** Low.
+- **Issue:** Calendar and Contacts work wherever Claude does, but Reminders and Notes also need the Mac helper. The pulsing green dot beside it reads as a live status.
+- **Action (optional):** reword to "Calendar works wherever you use Claude", or drop the dot.
+
 **LR-1. PIA:** consider a short privacy impact assessment, since third parties' contact details and note text pass through.
 
 **LR-2. Sales tax / GST/HST:** Stripe Tax is not enabled. Confirm registration status and whether to collect tax on consumer digital services in Canada and abroad.
@@ -276,6 +294,7 @@ Rows marked "PASS / LEGAL REVIEW" are counted as PASS here and listed again unde
 ## Scope and limitations
 
 - Screens were tested on a local production build with placeholder keys. Clerk, Stripe and live data couldn't load, so the signed-in dashboard, Pro modal, consent and Settings screens were rendered with sample data through a temporary route that is not committed.
+- The design revert was compared against screenshots of the original build; apart from the legal additions they match.
 - The live site wasn't reachable from the test environment.
 - Database changes were reviewed but not applied.
 - Nothing here certifies legal compliance, security or accessibility.

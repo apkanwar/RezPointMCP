@@ -92,6 +92,7 @@ export default async function Home({ searchParams }: Props) {
         </div>
 
         <div className="app-cards">
+          <h2 className="sr-only">Apps it works with</h2>
           {APPS.map((a) => (
             <div key={a.name} className="app-card">
               <div className="app-icon" aria-hidden>
@@ -107,7 +108,10 @@ export default async function Home({ searchParams }: Props) {
         </div>
       </div>
 
-      <section className="plans" aria-label="Plans">
+      <section className="plans" aria-labelledby="plans-title">
+        <h2 id="plans-title" className="sr-only">
+          Plans
+        </h2>
         <div className="plan">
           <h3>Free</h3>
           <p className="plan-price">
