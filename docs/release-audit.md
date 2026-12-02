@@ -17,14 +17,14 @@ Checklist: *Catch All Mary's* (legal, privacy, security, accessibility and relea
 | Main data | Account email; Apple ID email and encrypted app-specific password; Mac details; queued Mac helper requests and results; a 30-day change log with undo copies; OAuth tokens (hashed); Stripe IDs; IP addresses for rate limiting |
 | Providers | Vercel (US), Supabase (AWS us-east-1), Clerk (US), Stripe, Apple iCloud; tool results go to Anthropic (Claude) or the MCP app the user connects |
 | Review date | December 2, 2026, branch `claude/relaxed-lamport-8dgaym` |
-| Tools | Playwright (Chromium), axe-core 4.10.2, `npm audit`, `tsc`, `next build`, Supabase read-only queries |
+| Tools | Playwright (Chromium), axe-core 4.10.2, `npm audit`, `tsc`, `next build`, Supabase read-only queries; for NA-7, the MCP client SDK against a Vercel preview |
 
 ## Findings summary
 
 | Status | Count |
 |---|---:|
-| PASS | 40 |
-| NEEDS ATTENTION | 8 |
+| PASS | 41 |
+| NEEDS ATTENTION | 7 |
 | N/A | 6 |
 | LEGAL REVIEW | 9 |
 | NOT VERIFIED | 6 |
@@ -46,6 +46,7 @@ Rows marked "PASS / LEGAL REVIEW" are counted as PASS here and listed again unde
 - **Retention:** a daily `pg_cron` cleanup makes the published retention periods true.
 - **Legacy auth:** the password hash and lockout columns, the `sessions` table and `new_session` are dropped. Production had no bcrypt hashes left; both users had the `!clerk` placeholder.
 - **Stripe.js** loads only when checkout opens (`@stripe/stripe-js/pure`).
+- **Dependencies:** `next` 16.4.5, `@modelcontextprotocol/server` 2.3.0 and `zod` 4.6.6 clear every production `npm audit` advisory (NA-7).
 - **Accessibility:**
   - Complete ARIA tabs (roving tabindex; arrows, Home and End).
   - A polite live region for polled connection status.
@@ -164,7 +165,7 @@ Rows marked "PASS / LEGAL REVIEW" are counted as PASS here and listed again unde
 | Secrets not in client | PASS | Only publishable keys are public |
 | Security headers | NEEDS ATTENTION | X-Frame-Options, frame-ancestors, nosniff and Referrer-Policy are set; no full CSP; HSTS not confirmed on the live domain (NA-5) |
 | Rate limits | NEEDS ATTENTION | No limits on `/oauth/token`, `/api/mcp` or account APIs (NA-6, pre-existing) |
-| Vulnerable dependencies | NEEDS ATTENTION | `npm audit --omit=dev`: 1 critical, 4 high (NA-7, pre-existing) |
+| Vulnerable dependencies | PASS | `npm audit --omit=dev`: 0 vulnerabilities after upgrading `next`, the MCP server SDK and `zod`; it was 1 critical and 4 high (NA-7, fixed) |
 | SSRF (client metadata fetch) | NEEDS ATTENTION | `lib/oauth.ts` reads the whole body before its 64 KB check (NA-8, low, pre-existing) |
 | Backups and restore test | NOT VERIFIED | Supabase backup plan and a restore test are not confirmed (NV-4) |
 | Incident monitoring | NOT VERIFIED | No alerting configured in the repo (NV-5) |
@@ -209,20 +210,37 @@ Rows marked "PASS / LEGAL REVIEW" are counted as PASS here and listed again unde
 - **Action:** apply `check_rate_limit` per IP and token on `/oauth/token`, `/oauth/revoke` and `/api/mcp`.
 
 **NA-7. Known-vulnerable dependencies**
-- **Status:** NEEDS ATTENTION
+- **Status:** PASS (fixed in branch `claude/awesome-galileo-7lp29y`; was NEEDS ATTENTION).
 - **Priority:** High (pre-existing).
-- **Evidence:** `npm audit --omit=dev` lists:
+- **Evidence before:** `npm audit --omit=dev` found 1 critical and 4 high.
+- **Fix:** upgraded each package to the smallest version that clears its advisories.
 
-  | Package | Severity | Advisory |
-  |---|---|---|
-  | `@modelcontextprotocol/server` | high | Shared transport or server instances can deliver one HTTP client's messages to another; oversized requests can exhaust memory |
-  | `next` | critical | Cache poisoning and draft-mode leaks |
-  | `zod` | high | — |
-  | `sharp` | high | — |
-  | `source-map-js` | high | — |
+  | Package | Before → after | Severity | Advisories |
+  |---|---|---|---|
+  | `@modelcontextprotocol/server` (and `core`) | 2.1.0 → 2.3.0 | high | GHSA-jm63-cq47-j5jp: shared server or transport instances delivered one HTTP client's messages to another. GHSA-46jr-4wx8-v453: one request within the default size limit could exhaust memory during validation. GHSA-rvq5-wwqv-78pq: the SDK's bearer auth accepted tokens issued for another service |
+  | `next` | 16.3.6 → 16.4.5 | critical | 16 advisories, including SSG/ISR cache poisoning (GHSA-4jqv-mc3x-m676, GHSA-mcj8-r9mp-w47p), `use cache` draft-mode and cross-user cache leaks (GHSA-3w37-wq28-93x7, GHSA-rhh4-g77r-r9qj), and image-optimizer SSRF and RCE (GHSA-cjq9-62q9-8jv4, GHSA-2464-fhr4-w9xw). 16.3.8 is not enough, because several ranges run to 16.4.4 |
+  | `zod` | 4.6.5 → 4.6.6 | high | GHSA-mrhx-c7xc-m3w5: memory exhaustion while validating oversized constrained collections |
+  | `sharp` (via `next`) | 0.35.4 → 0.35.6 | high | GHSA-wq5f-xc86-pv6w: vulnerability in the bundled librsvg |
+  | `source-map-js` (via `postcss`) | 1.2.1 → 1.3.0 | high | GHSA-68fv-2mgg-jv7q: event-loop denial of service |
 
-  Fixes are available.
-- **Action:** upgrade in a separate change and re-test the MCP flows. The MCP SDK advisory matters most for a multi-user connector.
+  `mcp-handler` stays at 2.2.0: it has no advisory, and its peer range covers SDK 2.3.0. Node stays 24.x.
+- **Server isolation review:** each MCP request gets its own server and transport.
+  - `handleMcp` (`lib/handler.ts`) builds a new `mcp-handler` for every HTTP request, bound to that request's token and account.
+  - `mcp-handler` gives the SDK a factory that creates a new `McpServer` and registers the tools on every call (`legacy: "stateless"`).
+  - The SDK serves each exchange on a new per-request transport.
+  - Nothing in `lib/` keeps a server, transport or per-user state at module level. The module-level maps in `lib/tz.ts`, `lib/icloud.ts` and `lib/vtimezone.ts` cache only time-zone data.
+  - SDK 2.3.0 also throws if a server or a stateless transport is reused, so a future regression would fail with a 500 instead of leaking data.
+  - GHSA-rvq5 didn't apply in practice: tokens are checked by the `mcp_context` RPC, not by the SDK's bearer auth.
+- **Verification (December 2, 2026):**
+  - `npm audit --omit=dev` and `npm audit`: **0 vulnerabilities**.
+  - `npm run typecheck`, `npm run build` (Node 24) and the Vercel preview build pass.
+  - Local: a handler built the same way as `handleMcp`, for two stub accounts, answered initialize, tools/list and 40 concurrent `apple_status` calls. Every call returned its own account's time zone.
+  - Preview, using two temporary accounts in production Supabase (Toronto and Tokyo, no iCloud or Mac; deleted afterwards):
+    - An unauthenticated POST got a 401 with the `resource_metadata` challenge.
+    - On both `/api/mcp` (Bearer) and `/api/mcp/<token>`, initialize, `notifications/initialized` (202), tools/list (27 tools), `apple_status` and `queue_list` all succeeded.
+    - The official MCP client SDK 2.3.0 connected on both the 2025 protocol (`2025-11-25`) and `2026-07-28`.
+    - Interleaved concurrent calls across both accounts (40 raw, plus 30 per protocol through the client SDK) never returned the other account's data.
+    - Runtime logs were all info level, all HTTP 200.
 
 **NA-8. Client-metadata fetch reads the full body before the size check**
 - **Status:** NEEDS ATTENTION
