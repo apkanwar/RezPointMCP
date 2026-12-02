@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { CalendarIcon, ContactsIcon, NotesIcon, RemindersIcon } from "@/components/app-icons";
 
 /** The OAuth consent screen: what the app will be able to do, and Allow / Cancel. */
 export default function ConsentForm({
@@ -23,32 +22,12 @@ export default function ConsentForm({
       </p>
       <p>{clientName} will be able to:</p>
       <ul className="perms">
-        <li>
-          <span className="app-glyph" aria-hidden>
-            <CalendarIcon />
-          </span>
-          See, add, change and delete Calendar events, and send invitations
-        </li>
-        <li>
-          <span className="app-glyph" aria-hidden>
-            <ContactsIcon />
-          </span>
-          Look up, add and update Contacts
-        </li>
-        <li>
-          <span className="app-glyph" aria-hidden>
-            <RemindersIcon />
-          </span>
-          See, add, complete and delete Reminders
-        </li>
-        <li>
-          <span className="app-glyph" aria-hidden>
-            <NotesIcon />
-          </span>
-          Search, read, write and delete Notes
-        </li>
+        <li>📅 See, add, change and delete Calendar events, and send invitations</li>
+        <li>👤 Look up, add and update Contacts</li>
+        <li>✅ See, add, complete and delete Reminders</li>
+        <li>📝 Search, read, write and delete Notes</li>
       </ul>
-      <p className="small muted">
+      <p className="hint">
         {clientName} receives the results of what it asks for, such as event details, contact details and note text,
         and handles them under its own privacy policy.
       </p>

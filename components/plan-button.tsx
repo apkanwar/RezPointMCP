@@ -117,7 +117,7 @@ export default function PlanButton({ info }: { info: PlanInfo }) {
     <>
       {pro ? (
         <button type="button" className="btn btn-small btn-pro" onClick={() => setOpen(true)}>
-          Pro plan
+          <span aria-hidden>★</span> Pro
         </button>
       ) : (
         <button type="button" className="btn btn-small btn-primary" onClick={() => setOpen(true)}>
@@ -127,7 +127,7 @@ export default function PlanButton({ info }: { info: PlanInfo }) {
 
       <dialog
         ref={dialog}
-        className={checkout ? "modal modal-wide" : "modal"}
+        className={checkout ? "modal modal-wide theme-light" : "modal theme-light"}
         aria-labelledby={checkout ? undefined : "pro-title"}
         aria-label={checkout ? "Checkout" : undefined}
         onClose={close}
@@ -145,7 +145,7 @@ export default function PlanButton({ info }: { info: PlanInfo }) {
           </div>
         ) : pro ? (
           <>
-            <p className="modal-kicker">Your plan</p>
+            <p className="eyebrow">Your plan</p>
             <h2 id="pro-title">You&rsquo;re on Pro</h2>
             <p className="muted">
               {info.pastDue
@@ -169,13 +169,7 @@ export default function PlanButton({ info }: { info: PlanInfo }) {
           </>
         ) : (
           <>
-            <p className="modal-kicker" id="pro-kicker">
-              RezPoint Pro
-            </p>
-            <h2 id="pro-title">
-              {amount}
-              <span className="per">/{per}</span>
-            </h2>
+            <p className="eyebrow">RezPoint Pro</p>
             {info.annualPriceLabel && (
               <div className="interval-toggle" role="radiogroup" aria-label="Billing period">
                 <button
@@ -202,6 +196,10 @@ export default function PlanButton({ info }: { info: PlanInfo }) {
                 </button>
               </div>
             )}
+            <h2 id="pro-title">
+              {amount}
+              <span className="per">/{per}</span>
+            </h2>
             <ul className="checklist">
               {BENEFITS.map((b) => (
                 <li key={b}>{b}</li>
@@ -220,10 +218,10 @@ export default function PlanButton({ info }: { info: PlanInfo }) {
             >
               Continue to checkout
             </button>
-            <p className="modal-terms">
-              Prices in US dollars. Pro renews automatically every {per} at {amount} until you cancel. Cancel anytime
-              in the billing portal and keep Pro until the end of the period you&rsquo;ve paid for. Payment is handled
-              by Stripe. See the <a href="/terms#billing">Terms</a>.
+            <p className="hint center">
+              Secure payment by Stripe. Prices in US dollars. Pro renews automatically every {per} at {amount} until you
+              cancel. Cancel anytime in the billing portal and keep Pro until the end of the period you&rsquo;ve paid
+              for. See the <a href="/terms#billing">Terms</a>.
             </p>
           </>
         )}

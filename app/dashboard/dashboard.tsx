@@ -215,7 +215,7 @@ export default function Dashboard({
 
         {tab === "setup" && (
           <>
-            <h1>Set up RezPoint MCP</h1>
+            <h1>Setup RezPoint&rsquo;s Custom MCP</h1>
 
             <ol className="steps">
               <li className={appleDone ? "step done" : "step"}>

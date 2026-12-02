@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
 
-export const alt = "RezPoint MCP: a Claude connector for Apple Calendar, Reminders, Notes and Contacts";
+export const alt = "RezPoint MCP: your Apple apps, run by Claude";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -19,23 +19,26 @@ export default async function OpengraphImage() {
           flexDirection: "column",
           justifyContent: "center",
           padding: "80px",
-          background: "#0e131d",
-          color: "#eef2f8",
+          background: "linear-gradient(135deg, #f5f8ff 0%, #dbeaff 100%)",
+          color: "#0d1526",
           fontFamily: "sans-serif",
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 24 }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={src} width={96} height={96} alt="" style={{ borderRadius: 48 }} />
-          <div style={{ display: "flex", fontSize: 44, fontWeight: 600 }}>
-            <span>RezPoint</span>
-            <span style={{ marginLeft: 14, color: "#93a0b8" }}>MCP</span>
+          <div style={{ display: "flex", fontSize: 44, fontWeight: 700 }}>
+            <span>Rez</span>
+            <span style={{ color: "#0099ff" }}>Point</span>
+            <span style={{ marginLeft: 14 }}>MCP</span>
           </div>
         </div>
-        <div style={{ fontSize: 68, fontWeight: 600, lineHeight: 1.12, marginTop: 48, maxWidth: 980 }}>
-          Ask Claude to handle your Apple Calendar, Reminders, Notes and Contacts.
+        <div style={{ fontSize: 76, fontWeight: 800, lineHeight: 1.1, marginTop: 48 }}>
+          Your Apple apps, run by Claude.
         </div>
-        <div style={{ fontSize: 30, color: "#c3cbda", marginTop: 32 }}>A connector for Claude, by RezPoint</div>
+        <div style={{ fontSize: 34, color: "#3a4a6b", marginTop: 28 }}>
+          Calendar · Reminders · Notes · Contacts
+        </div>
       </div>
     ),
     size,

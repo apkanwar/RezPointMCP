@@ -208,10 +208,10 @@ const sections: PolicySection[] = [
 export default function TermsPage() {
   return (
     <PolicyLayout
-      title="Terms of Service"
+      title="RezPointMCP Terms of Service"
       updated={POLICY_UPDATED}
       intro={
-        <p className="lede">
+        <p>
           The rules for using RezPoint MCP, including how the Free and Pro plans, renewals and cancellations work.
         </p>
       }

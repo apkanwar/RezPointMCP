@@ -201,24 +201,13 @@ const sections: PolicySection[] = [
     title: "How long we keep it",
     body: (
       <>
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th scope="col">Information</th>
-                <th scope="col">Kept for</th>
-              </tr>
-            </thead>
-            <tbody>
-              {RETENTION.map(([what, kept]) => (
-                <tr key={what}>
-                  <th scope="row">{what}</th>
-                  <td>{kept}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ul>
+          {RETENTION.map(([what, kept]) => (
+            <li key={what}>
+              <strong>{what}:</strong> {kept}
+            </li>
+          ))}
+        </ul>
         <p>
           A daily job deletes information when its period ends. When you delete your account, everything above is
           removed from our database straight away. Copies can remain in our database provider&rsquo;s backups for a
@@ -319,10 +308,10 @@ const sections: PolicySection[] = [
 export default function PrivacyPage() {
   return (
     <PolicyLayout
-      title="Privacy Policy"
+      title="RezPointMCP Privacy Policy"
       updated={POLICY_UPDATED}
       intro={
-        <p className="lede">
+        <p>
           RezPoint MCP lets Claude read and update your Apple Calendar, Contacts, Reminders and Notes. This policy
           explains what information that involves, where it goes and how long we keep it.
         </p>

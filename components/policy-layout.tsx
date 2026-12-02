@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 export type PolicySection = { id: string; title: string; body: ReactNode };
 
-/** Reading layout for the privacy policy and terms: title, date, contents and sections. */
+/** The privacy policy and terms page layout: one card with a centred title, the date and the sections. */
 export default function PolicyLayout({
   title,
   updated,
@@ -16,22 +16,10 @@ export default function PolicyLayout({
 }) {
   return (
     <main id="content" className="policy">
-      <header className="policy-head">
+      <article className="policy-card">
         <h1>{title}</h1>
-        <p className="policy-date">Last updated {updated}</p>
-      </header>
-      <nav className="toc" aria-labelledby="toc-title">
-        <h2 id="toc-title">On this page</h2>
-        <ol>
-          {sections.map((s) => (
-            <li key={s.id}>
-              <a href={`#${s.id}`}>{s.title}</a>
-            </li>
-          ))}
-        </ol>
-      </nav>
-      <article className="policy-body">
-        <div className="policy-intro">{intro}</div>
+        <p className="policy-date">Last Updated: {updated}</p>
+        {intro}
         {sections.map((s) => (
           <section key={s.id} id={s.id} aria-labelledby={`${s.id}-title`}>
             <h2 id={`${s.id}-title`}>{s.title}</h2>
