@@ -21,21 +21,26 @@ export default async function SiteHeader() {
   return (
     <header className="site-header">
       <div className="header-inner">
-        <Link href="/" className="brand" aria-label="RezPointMCP home">
+        <Link href="/" className="brand" aria-label="RezPoint MCP home">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/mcp-icon.png" alt="" width={32} height={32} />
-          <span>
-            Rez<span className="brand-accent">Point</span>
+          <img src="/mcp-icon.png" alt="" width={28} height={28} />
+          <span className="brand-text">
+            RezPoint <span className="brand-sub">MCP</span>
           </span>
-          <span className="brand-tag">MCP</span>
         </Link>
-        <nav>
+        <nav aria-label="Main">
           <Show
             when="signed-in"
             fallback={
-              <Link href="/sign-in" className="btn btn-small btn-primary">
-                Sign in
-              </Link>
+              <>
+                <Link href="/#how" className="hide-narrow">
+                  How it works
+                </Link>
+                <Link href="/#pricing">Pricing</Link>
+                <Link href="/sign-in" className="btn btn-small btn-primary">
+                  Sign in
+                </Link>
+              </>
             }
           >
             {plan && <PlanButton info={plan} />}

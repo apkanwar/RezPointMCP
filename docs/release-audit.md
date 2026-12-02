@@ -1,0 +1,263 @@
+# RezPoint MCP: release readiness audit
+
+Checklist: *Catch All Mary's* (legal, privacy, security, accessibility and release readiness), with *Website Design Guidelines* and *Advanced Design Techniques* for the visual work.
+
+> This is an engineering audit, not legal advice and not a certification of compliance. Items marked **LEGAL REVIEW** need a qualified professional.
+
+## Product context
+
+| | |
+|---|---|
+| Product | RezPoint MCP: a remote MCP server (connector) that lets Claude read and change a user's Apple Calendar, Contacts, Reminders and Notes. Website and dashboard at mcp.rezpoint.xyz. |
+| Operator | RezPoint Inc., Ontario, Canada |
+| Business model | B2C subscription: Free (200 changes a month) and Pro (US$4.99/month or US$49/year) through Stripe |
+| Platforms | Web (Next.js on Vercel) plus an optional macOS helper (launchd + osascript) |
+| Audience | Adults who use Claude and Apple's apps. Age floor set to 18 |
+| Markets assessed | Canada (federal PIPEDA, CASL, Ontario consumer law), with notes for the EU/UK and the US. Not targeted elsewhere |
+| Main data | Account email; Apple ID email and encrypted app-specific password; Mac details; queued Mac helper requests and results; a 30-day change log with undo copies; OAuth tokens (hashed); Stripe IDs; IP addresses for rate limiting |
+| Providers | Vercel (US), Supabase (AWS us-east-1), Clerk (US), Stripe, Apple iCloud; tool results go to Anthropic (Claude) or the MCP app the user connects |
+| Review date | December 2, 2026, branch `claude/relaxed-lamport-8dgaym` |
+| Tools | Playwright (Chromium), axe-core 4.10.2, `npm audit`, `tsc`, `next build`, Supabase read-only queries |
+
+## Findings summary
+
+| Status | Count |
+|---|---:|
+| PASS | 40 |
+| NEEDS ATTENTION | 8 |
+| N/A | 6 |
+| LEGAL REVIEW | 9 |
+| NOT VERIFIED | 6 |
+
+Rows marked "PASS / LEGAL REVIEW" are counted as PASS here and listed again under LEGAL REVIEW below. "PASS\*" rows depend on NA-1.
+
+## What changed in this branch
+
+- **Design:** a new dark-only design system.
+  - Accessible blues: buttons are #0a6bd6 with white text (5.1:1) and links #6cb6ff (8:1).
+  - Rubik and Public Sans are self-hosted with `next/font`, so there are no runtime Google requests.
+  - Removed: the pulsing "live" dot, the pill above the headline, frosted glass, nested cards and entrance animations.
+  - The landing page is product-led: a real example request with the connector's actual tool names, an apps table, how it works, what RezPoint keeps, and a pricing comparison with renewal disclosure.
+- **Disclosures:**
+  - The consent screen now lists Contacts and says the connecting app receives results.
+  - The Pro modal, landing page and Stripe checkout state USD, automatic renewal and cancellation.
+- **Policies:** privacy policy and terms rewritten to match the code and to name the operator and governing law.
+- **Account deletion:** self-serve, via *Settings → Delete account*, `POST /api/account/delete` and the `account_delete` RPC.
+- **Retention:** a daily `pg_cron` cleanup makes the published retention periods true.
+- **Legacy auth:** the password hash and lockout columns, the `sessions` table and `new_session` are dropped. Production had no bcrypt hashes left; both users had the `!clerk` placeholder.
+- **Stripe.js** loads only when checkout opens (`@stripe/stripe-js/pure`).
+- **Accessibility:**
+  - Complete ARIA tabs (roving tabindex; arrows, Home and End).
+  - A polite live region for polled connection status.
+  - Skip link, one h1 per page and `:focus-visible` outlines.
+  - Targets of at least 24px, and reflow at 320px.
+
+## Checklist results
+
+### Stage 1: applicability
+
+| Item | Status | Evidence |
+|---|---|---|
+| Operator, markets, audience identified | PASS | See Product context; operator confirmed by owner |
+| Regulated or high-impact sector | N/A | Productivity tool; no finance, health, employment or similar decisions |
+| Data and feature inventory | PASS | See the privacy policy sections "What we collect" and "What passes through RezPoint"; checked against `lib/tools.ts`, `lib/icloud.ts` and the migrations |
+| Retention decided before schema | PASS | Retention table in `app/privacy/page.tsx`, implemented by `private.daily_cleanup()` |
+| PIA / DPIA | LEGAL REVIEW | Third parties' contact details and note text pass through. A short PIA is prudent before marketing outside Canada |
+
+### Stage 2A: policies and disclosures
+
+| Item | Status | Evidence |
+|---|---|---|
+| Privacy policy accurate to the product | PASS* | `app/privacy/page.tsx`. \*Depends on the retention migration being applied (see NA-1) |
+| Terms of service | PASS / LEGAL REVIEW | `app/terms/page.tsx`: operator, 18+, auto-renewal, cancellation, refunds, Ontario law, consumer-rights carve-out. Enforceability needs review |
+| Refund and cancellation | PASS | Terms `#billing`; Stripe portal |
+| Cookie / tracking notice | PASS | Privacy policy "Cookies": only Clerk session cookies, Stripe checkout cookies and one localStorage key. No banner, since nothing non-essential is used |
+| Business identification | NEEDS ATTENTION | Name and jurisdiction are shown in the footer and policies; postal address and phone are not (NA-2) |
+| Pricing disclosures | PASS | Landing table and disclosure, Pro modal `modal-terms`, Stripe `custom_text[submit][message]` |
+| Tax obligations | LEGAL REVIEW | Stripe Tax isn't enabled; GST/HST registration and foreign digital-services tax are not assessed (LR-2) |
+| AI / product disclaimer | PASS | The consent screen and privacy policy say results go to Claude; Terms "Changes made on your behalf" |
+| Policies reachable | PASS | Footer on every page; Terms linked from the modal and pricing |
+
+### Stage 2B: privacy and data protection
+
+| Item | Status | Evidence |
+|---|---|---|
+| Data minimisation | PASS | Lookup results are now kept 1 day (they were 7); contacts lookups are not stored |
+| Consent records | LEGAL REVIEW | Terms acceptance is implied at sign-up; there is no checkbox or record (LR-3) |
+| Withdrawal | PASS | Disconnect iCloud and apps, cancel queued changes, uninstall the helper |
+| Third-party SDK audit | PASS | Clerk, Stripe.js (now only at checkout), Vercel Analytics and Speed Insights (cookieless). Google Fonts removed |
+| Vendor agreements (DPAs) | NOT VERIFIED | Vercel, Supabase, Clerk and Stripe DPAs not checked (NV-1) |
+| Cross-border | PASS | "Where it's stored" section; Supabase region confirmed as us-east-1 |
+| Retention | NEEDS ATTENTION | Implemented in `20261202000000_retention_cleanup.sql`, **not yet applied** (NA-1) |
+| Access / correction | PASS | Email process with a 30-day reply; email changed in Clerk, time zone on the dashboard |
+| Deletion | PASS* | Self-serve deletion in code. \*The migration is not yet applied; Clerk's built-in delete must be turned off (NA-3) |
+| Deletion propagation | PASS | The user row cascades to accounts, commands, codes, tokens, activity and usage. Stripe keeps billing records (disclosed); backups roll off (disclosed) |
+| Privacy contact | LEGAL REVIEW | Contact email is published; PIPEDA requires a designated accountable individual (LR-4) |
+| Breach response | NEEDS ATTENTION | Policy commits to PIPEDA notification; no written runbook or breach log yet (NA-4) |
+
+### Stage 2C: age
+
+| Item | Status | Evidence |
+|---|---|---|
+| Age eligibility | PASS / LEGAL REVIEW | 18+ in the Terms and privacy policy; no age gate (LR-5) |
+| Children's data | N/A | Not directed at children |
+
+### Stage 2D: payments
+
+| Item | Status | Evidence |
+|---|---|---|
+| No hidden fees; transparent price | PASS | USD shown everywhere; renewal amount in the modal and checkout |
+| Subscription terms before purchase | PASS | Modal, pricing table, Stripe custom text |
+| Cancellation as easy as signup | PASS | Billing portal linked from the account menu |
+| No dark patterns / fake reviews / scarcity | PASS | No testimonials, counts or timers. The yearly "N months free" is now calculated from the prices |
+| Unsupported claims | PASS | "Works wherever you use Claude" replaced with accurate iCloud vs Mac wording |
+| Payment handling | PASS | Stripe-hosted checkout; no card data stored |
+| EU/UK withdrawal right | LEGAL REVIEW | Only if those markets are targeted (LR-6) |
+
+### Stage 2E–G
+
+| Item | Status | Evidence |
+|---|---|---|
+| Marketing email / CASL | N/A | The app sends no email; Clerk sends sign-in emails only |
+| App store requirements | N/A | Web only; the Mac helper isn't distributed through a store |
+| User-generated content | N/A | No community features |
+
+### Stage 2H: AI
+
+| Item | Status | Evidence |
+|---|---|---|
+| Disclose AI data flow | PASS | Consent screen line; privacy policy "Who receives it" |
+| Provider training and retention terms | N/A | RezPoint trains no models; Claude's handling is under the user's own Anthropic account |
+| Avoid sending secrets to AI | PASS | Undo snapshots and credentials are never returned to the client (`lib/icloud.ts`) |
+| Destructive actions need confirmation | PASS | `destructiveHint` on delete tools (existing) |
+
+### Stage 2I: intellectual property
+
+| Item | Status | Evidence |
+|---|---|---|
+| Fonts licensed | PASS | Rubik and Public Sans, SIL Open Font License |
+| Icons | LEGAL REVIEW | `components/app-icons.tsx` draws original icons in the style of Apple's apps (LR-7) |
+| Trademark notice | PASS | Footer and Terms disclaim affiliation with Apple and Anthropic |
+| Dependency licences | NOT VERIFIED | No licence scan run (NV-2) |
+
+### Stage 2J: accessibility (target WCAG 2.2 AA)
+
+| Item | Status | Evidence |
+|---|---|---|
+| Automated checks | PASS | axe-core (WCAG 2.0, 2.1 and 2.2 A/AA plus best practice) at 1440px and 390px on `/`, `/privacy`, `/terms`, dashboard Setup and Activity, and consent: **0 violations** |
+| Contrast | PASS | Text tokens ≥ 7:1; buttons 5.1:1; status tags ≥ 4.5:1 |
+| Keyboard | PASS | Scripted: tabs (arrows, Home, End, single tab stop), skip link first, Pro modal (named, arrow keys, Escape) |
+| Focus visible | PASS | Global `:focus-visible` outline (#4db0ff, 2px) |
+| Live regions | PASS | Polled status, upgrade notice and time-zone error announce |
+| Reflow and zoom | PASS | No horizontal scroll at 320px on all tested pages |
+| Reduced motion | PASS | No entrance animations; reduced-motion guard kept |
+| Screen reader testing | NOT VERIFIED | VoiceOver or NVDA not run here (NV-3) |
+| Clerk widgets | NOT VERIFIED | Clerk's sign-in card can't run without real keys here |
+
+### Stage 2K: security
+
+| Item | Status | Evidence |
+|---|---|---|
+| HTTPS, token hashing, encryption at rest | PASS | Existing: AES-256-GCM, SHA-256 token hashes, RLS with no policies |
+| Server-side authorisation | PASS | Server-secret gated RPCs; new `account_delete` follows the same pattern |
+| CSRF / Origin checks | PASS | `withSession` checks the same origin (covers the new delete route) |
+| Secrets not in client | PASS | Only publishable keys are public |
+| Security headers | NEEDS ATTENTION | X-Frame-Options, frame-ancestors, nosniff and Referrer-Policy are set; no full CSP; HSTS not confirmed on the live domain (NA-5) |
+| Rate limits | NEEDS ATTENTION | No limits on `/oauth/token`, `/api/mcp` or account APIs (NA-6, pre-existing) |
+| Vulnerable dependencies | NEEDS ATTENTION | `npm audit --omit=dev`: 1 critical, 4 high (NA-7, pre-existing) |
+| SSRF (client metadata fetch) | NEEDS ATTENTION | `lib/oauth.ts` reads the whole body before its 64 KB check (NA-8, low, pre-existing) |
+| Backups and restore test | NOT VERIFIED | Supabase backup plan and a restore test are not confirmed (NV-4) |
+| Incident monitoring | NOT VERIFIED | No alerting configured in the repo (NV-5) |
+
+## Detailed findings (not PASS)
+
+**NA-1. Retention and deletion migrations not yet applied**
+- **Status:** NEEDS ATTENTION
+- **Priority:** Blocker for merge.
+- **Applicability:** the privacy policy now states retention periods and self-serve deletion that only exist once the migrations run.
+- **Evidence:** `supabase/migrations/20261202000000_retention_cleanup.sql` and `20261202000100_account_delete_and_password_purge.sql`.
+- **Action:** apply both to Supabase project `uzsheoxxynkdfsujiezf` in order, before deploying this branch. Then check that `select * from cron.job where jobname = 'rezpoint-daily-cleanup'` returns a row, and run `select private.daily_cleanup();` once.
+- **Owner:** RezPoint Inc.
+
+**NA-2. Business address and phone not shown**
+- **Status:** NEEDS ATTENTION / LEGAL REVIEW
+- **Priority:** High.
+- **Applicability:** Ontario's consumer-protection rules for internet agreements require the supplier's business address and telephone number among the pre-contract disclosures.
+- **Action:** add a business address and phone (or confirm an exemption) to the footer or Terms.
+- **Reference:** Ontario *Consumer Protection Act, 2002* and O. Reg. 17/05 (or their current successors).
+
+**NA-3. Clerk's built-in "Delete account" bypasses cleanup**
+- **Status:** NEEDS ATTENTION
+- **Priority:** High.
+- **Issue:** if Clerk's own option is on, a user can delete their sign-in while their data, tokens and subscription remain.
+- **Action:** in the Clerk dashboard (*User & authentication → Account deletion*), turn off self-service deletion so it goes through *Settings → Delete account*.
+
+**NA-4. No breach response runbook or breach log**
+- **Status:** NEEDS ATTENTION
+- **Priority:** Medium.
+- **Applicability:** PIPEDA requires a record of every breach of security safeguards and notification when there's a real risk of significant harm.
+- **Action:** keep a one-page runbook and a breach register, and name an owner.
+
+**NA-5. No full Content-Security-Policy; HSTS unconfirmed**
+- **Status:** NEEDS ATTENTION
+- **Priority:** Medium.
+- **Action:** add `Strict-Transport-Security` and a CSP allowing Clerk, Stripe and Vercel scripts in `next.config.ts`, after testing on a preview.
+
+**NA-6. Missing rate limits on token and MCP endpoints**
+- **Status:** NEEDS ATTENTION
+- **Priority:** Medium (pre-existing).
+- **Action:** apply `check_rate_limit` per IP and token on `/oauth/token`, `/oauth/revoke` and `/api/mcp`.
+
+**NA-7. Known-vulnerable dependencies**
+- **Status:** NEEDS ATTENTION
+- **Priority:** High (pre-existing).
+- **Evidence:** `npm audit --omit=dev` lists:
+
+  | Package | Severity | Advisory |
+  |---|---|---|
+  | `@modelcontextprotocol/server` | high | Shared transport or server instances can deliver one HTTP client's messages to another; oversized requests can exhaust memory |
+  | `next` | critical | Cache poisoning and draft-mode leaks |
+  | `zod` | high | — |
+  | `sharp` | high | — |
+  | `source-map-js` | high | — |
+
+  Fixes are available.
+- **Action:** upgrade in a separate change and re-test the MCP flows. The MCP SDK advisory matters most for a multi-user connector.
+
+**NA-8. Client-metadata fetch reads the full body before the size check**
+- **Status:** NEEDS ATTENTION
+- **Priority:** Low (pre-existing).
+- **Action:** stream with a byte cap in `lib/oauth.ts`.
+
+**LR-1. PIA:** consider a short privacy impact assessment, since third parties' contact details and note text pass through.
+
+**LR-2. Sales tax / GST/HST:** Stripe Tax is not enabled. Confirm registration status and whether to collect tax on consumer digital services in Canada and abroad.
+
+**LR-3. Terms acceptance:** consider Clerk's legal-consent checkbox at sign-up and Stripe `consent_collection[terms_of_service]`, which needs the Terms URL set in Stripe, for a record of acceptance.
+
+**LR-4. Accountable individual:** PIPEDA requires designating someone accountable for privacy. Name a role or title on the policy if needed.
+
+**LR-5. Age:** the 18+ floor is set to match Claude's consumer terms. Confirm, and decide whether an age attestation at sign-up is wanted.
+
+**LR-6. EU/UK withdrawal rights:** only applies if those markets are targeted. If they are, add the 14-day withdrawal right or a compliant waiver at checkout.
+
+**LR-7. App icons:** the original Calendar, Reminders, Notes and Contacts icons imitate Apple's style. Low risk, but consider generic glyphs.
+
+**LR-8. Cookie consent outside Canada:** essential-only use needs no banner in Canada. If you target the EU, confirm Vercel Web Analytics' cookieless measurement needs no consent.
+
+**LR-9. Terms enforceability:** review the limitation of liability and governing-law clauses for consumers in other provinces and countries.
+
+**Not verified:**
+- **NV-1:** Vendor data processing agreements.
+- **NV-2:** Dependency licence scan.
+- **NV-3:** Screen-reader pass (VoiceOver on macOS and iOS).
+- **NV-4:** Supabase backups and a restore test.
+- **NV-5:** Monitoring and alerting.
+- **NV-6:** Clerk's sign-in card and account window, including the new Settings → Delete account section, need a check on a preview deployment with real keys.
+
+## Scope and limitations
+
+- Screens were tested on a local production build with placeholder keys. Clerk, Stripe and live data couldn't load, so the signed-in dashboard, Pro modal, consent and Settings screens were rendered with sample data through a temporary route that is not committed.
+- The live site wasn't reachable from the test environment.
+- Database changes were reviewed but not applied.
+- Nothing here certifies legal compliance, security or accessibility.

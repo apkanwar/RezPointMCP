@@ -45,6 +45,16 @@ export function RemindersIcon() {
   );
 }
 
+export function ContactsIcon() {
+  return (
+    <svg viewBox="0 0 64 64" role="img" aria-label="Contacts">
+      <rect width="64" height="64" rx="14" fill="#d7d9de" />
+      <circle cx="32" cy="25" r="10" fill="#8e9098" />
+      <path d="M13 54c2.5-10 10-15 19-15s16.5 5 19 15" fill="#8e9098" />
+    </svg>
+  );
+}
+
 export function NotesIcon() {
   return (
     <svg viewBox="0 0 64 64" role="img" aria-label="Notes">

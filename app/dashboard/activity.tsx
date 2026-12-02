@@ -119,9 +119,10 @@ export default function ActivityPanel({ pro }: { pro: boolean }) {
                     title="Undo is part of RezPoint Pro"
                   >
                     Undo
-                    <span className="pro-badge" aria-label="Pro feature">
-                      ★
+                    <span className="pro-tag" aria-hidden>
+                      Pro
                     </span>
+                    <span className="sr-only">(a Pro feature)</span>
                   </button>
                 ))}
             </li>

@@ -106,6 +106,11 @@ export function embeddedCheckoutConfig() {
   return { secretKey, publishableKey, priceId, annualPriceId: process.env.STRIPE_PRO_ANNUAL_PRICE_ID || null };
 }
 
+/** The yearly plan is only sold through in-page checkout (the Payment Link is monthly). */
+export function annualPlanAvailable() {
+  return !!embeddedCheckoutConfig()?.annualPriceId;
+}
+
 export type BillingInterval = "month" | "year";
 
 type CheckoutInput = {
@@ -133,6 +138,8 @@ export async function createProCheckout(input: CheckoutInput) {
       "subscription_data[metadata][account_id]": input.accountId,
       "metadata[account_id]": input.accountId,
       return_url: input.returnUrl,
+      // Shown beside the pay button: the renewal terms the customer is agreeing to.
+      "custom_text[submit][message]": `RezPoint Pro renews automatically every ${input.interval} until you cancel. Cancel anytime from the billing portal; Pro stays active until the end of the paid period.`,
     });
     if (input.customer) form.set("customer", input.customer);
     else form.set("customer_email", input.email);
@@ -168,8 +175,7 @@ export function planInfo(o: {
   return {
     plan: o.plan,
     priceLabel: PRO_PRICE_LABEL,
-    // Yearly is only sold through in-page checkout (the Payment Link is monthly).
-    annualPriceLabel: embeddedCheckoutConfig()?.annualPriceId ? PRO_ANNUAL_PRICE_LABEL : null,
+    annualPriceLabel: annualPlanAvailable() ? PRO_ANNUAL_PRICE_LABEL : null,
     publishableKey: embeddedCheckoutConfig()?.publishableKey ?? null,
     paymentLinkUrl: upgradeUrl(o.account_id, o.email),
     portalUrl: portalUrl(o.email),

@@ -121,11 +121,20 @@ export default function Faq({ connectorUrl }: { connectorUrl: string }) {
       <details>
         <summary>What data do you keep?</summary>
         <p>
-          Your email (sign-in itself is handled by Clerk), your time zone, and, if you connect iCloud, your Apple ID
-          email and an encrypted app-specific password. Your calendars, reminders, notes and contacts stay in iCloud;
-          we keep a 30-day log of the changes Claude made (like &ldquo;Add event Lunch on Fri&rdquo;) for your Activity
-          tab and undo. Requests for the Mac helper wait in a short queue and are deleted after 7 days. See the{" "}
-          <a href="/privacy">privacy policy</a> for details.
+          Your email (sign-in itself is handled by Clerk), your time zone and, if you connect iCloud, your Apple ID
+          email and an encrypted app-specific password. Your calendars, reminders, notes and contacts stay in iCloud
+          and on your Mac. We keep a 30-day record of the changes Claude makes (for your Activity tab and undo), and
+          Mac helper requests with their results until 7 days after they finish (lookups for 1 day). See the{" "}
+          <a href="/privacy">privacy policy</a> for the full list.
+        </p>
+      </details>
+      <details>
+        <summary>How do I delete my account?</summary>
+        <p>
+          Open the account menu (your picture, top right), choose <strong>Settings</strong>, then{" "}
+          <strong>Delete account</strong>. It removes your account, iCloud connection, activity, queue and connected
+          apps straight away, and signs you out. If you&rsquo;re on Pro, cancel your subscription in the billing portal
+          first. Remove the connector in Claude and uninstall the Mac helper as well (see above).
         </p>
       </details>
     </section>

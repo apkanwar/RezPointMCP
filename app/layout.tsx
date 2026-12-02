@@ -2,11 +2,17 @@ import { ClerkProvider } from "@clerk/nextjs";
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import Link from "next/link";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import { Public_Sans, Rubik } from "next/font/google";
 import type { ReactNode } from "react";
 import SiteHeader from "@/components/site-header";
+import { CONTACT_EMAIL, JURISDICTION, MAIN_SITE_URL, OPERATOR } from "@/lib/legal";
 import { INDEXABLE, SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/site";
 import "./globals.css";
+
+// Self-hosted at build time, so visitors' browsers never contact Google Fonts.
+const rubik = Rubik({ subsets: ["latin"], weight: ["500", "600", "700"], variable: "--font-rubik", display: "swap" });
+const publicSans = Public_Sans({ subsets: ["latin"], variable: "--font-public-sans", display: "swap" });
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -34,36 +40,32 @@ export const metadata: Metadata = {
   robots: INDEXABLE ? { index: true, follow: true } : { index: false, follow: false },
 };
 
+export const viewport: Viewport = { themeColor: "#0e131d", colorScheme: "dark" };
+
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
-        {/* eslint-disable-next-line @next/next/no-page-custom-font */}
-        <link
-          rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&family=Rubik:wght@400;500;600;700;800&display=swap"
-        />
-      </head>
+    <html lang="en" className={`${rubik.variable} ${publicSans.variable}`}>
       <body>
+        <a className="skip-link" href="#content">
+          Skip to content
+        </a>
         <ClerkProvider
           signInUrl="/sign-in"
           afterSignOutUrl="/"
           appearance={{
-            // Sign-in, sign-up and account screens always use the light theme.
+            // Clerk's sign-in and account screens use a light card on the dark site.
             variables: {
-              colorPrimary: "#0099ff",
+              colorPrimary: "#0a6bd6",
               colorBackground: "#ffffff",
               colorForeground: "#0d1526",
-              colorMutedForeground: "#5b6b8c",
-              colorMuted: "#f5f8ff",
+              colorMutedForeground: "#4f5d78",
+              colorMuted: "#f3f5f9",
               colorInput: "#ffffff",
               colorInputForeground: "#0d1526",
               colorNeutral: "#0d1526",
-              colorBorder: "rgba(0, 20, 80, 0.14)",
-              fontFamily: "Montserrat, system-ui, sans-serif",
-              borderRadius: "12px",
+              colorBorder: "rgba(13, 21, 38, 0.16)",
+              fontFamily: "var(--font-public-sans), system-ui, sans-serif",
+              borderRadius: "10px",
             },
           }}
         >
@@ -71,11 +73,25 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           {children}
         </ClerkProvider>
         <footer className="site-footer">
-          <p>© {new Date().getFullYear()} RezPoint</p>
-          <nav className="footer-links" aria-label="Legal">
-            <Link href="/privacy">Privacy Policy</Link>
-            <Link href="/terms">Terms of Service</Link>
-          </nav>
+          <div className="footer-inner">
+            <div className="footer-id">
+              <p className="footer-brand">RezPoint MCP</p>
+              <p>
+                © {new Date().getFullYear()} {OPERATOR} · {JURISDICTION}
+              </p>
+            </div>
+            <nav className="footer-links" aria-label="Footer">
+              <Link href="/privacy">Privacy</Link>
+              <Link href="/terms">Terms</Link>
+              <a href={`mailto:${CONTACT_EMAIL}`}>Contact</a>
+              <a href={MAIN_SITE_URL}>rezpoint.xyz</a>
+            </nav>
+            <p className="footer-note">
+              Apple, iCloud, Calendar, Reminders and Notes are trademarks of Apple Inc. Claude is a trademark of
+              Anthropic. RezPoint MCP is an independent product and isn&rsquo;t affiliated with or endorsed by Apple or
+              Anthropic.
+            </p>
+          </div>
         </footer>
         <Analytics />
         <SpeedInsights />

@@ -27,9 +27,9 @@ Claude ──MCP──▶ Vercel (Next.js, /api/mcp/<token>) ──▶ Supabase 
 1. Claude calls a tool such as `calendar_create_event` on the Vercel-hosted MCP server.
 2. The server queues the command in Supabase and waits up to ~45s for the result.
 3. The agent on your Mac claims the command, runs it against Calendar, Reminders or Notes, and writes the result back.
-4. The server returns the result to Claude. If the Mac is asleep, the command stays queued for 10 minutes, and Claude can check on it with `check_command`.
+4. The server returns the result to Claude. If the Mac is asleep, a change stays queued (24 hours on Free, until the Mac is back on Pro; lookups are skipped after 2 minutes), and Claude can check on it with `check_command`.
 
-Your calendar, reminder and note data stays on your Mac. The queue holds only the parameters and results of each command, and they are deleted after 7 days.
+Your calendars, reminders and notes stay in iCloud and on your Mac. The queue holds the parameters and results of each command (including lookups, such as a note's text) until the Mac reports back; finished changes are deleted after 7 days and finished lookups after 1 day.
 
 ## Free and Pro
 
@@ -43,7 +43,7 @@ Your calendar, reminder and note data stays on your Mac. The queue holds only th
 | Price | Free | `PRO_PRICE_LABEL` monthly or `PRO_ANNUAL_PRICE_LABEL` yearly |
 
 - **Monthly allowance:** `usage_consume` counts each change in the database (per UTC month) before it runs. Free accounts get a friendly error past 200, which says when it resets.
-- **Activity log:** iCloud changes are recorded by the server, along with the data needed to undo them. Mac changes are recorded by a trigger when the helper reports success. Rows older than 30 days are deleted.
+- **Activity log:** iCloud changes are recorded by the server, along with the data needed to undo them. Mac changes are recorded by a trigger when the helper reports success. Rows older than 30 days are deleted by the daily cleanup job.
 - **Undo:**
   - Covers iCloud Calendar create, update and delete: the event is removed, restored from the saved copy, or re-created.
   - Mac changes are listed but can't be undone.
@@ -157,6 +157,12 @@ URL-based client IDs (Client ID Metadata Documents) are also supported. Access t
 - **Browser protections:** state-changing requests check `Origin`, and pages send `frame-ancestors 'none'`.
 - The consent screen shows the redirect host, because an app's display name is self-declared and could be spoofed.
 - Destructive tools are annotated with `destructiveHint` so clients ask for confirmation.
+
+## Data retention and deletion
+
+- **Daily cleanup:** `private.daily_cleanup()` runs every day at 04:23 UTC through `pg_cron` (migration `20261202000000_retention_cleanup.sql`). It deletes activity after 30 days, finished commands after 7 days (lookups after 1 day), commands stuck in `claimed` after 7 days, revoked or expired OAuth tokens 30 days later, expired authorization codes, IP rate-limit rows after 1 day, monthly usage counts after 12 months and Stripe event ids after 90 days. Pending changes on Pro wait for the Mac, as the plan promises.
+- **Account deletion:** *Settings → Delete account* in the account menu calls `POST /api/account/delete`, which runs `account_delete` (the user row cascades to the account, commands, OAuth codes and tokens, activity and usage) and then deletes the Clerk user. An active Pro subscription has to be cancelled in the billing portal first. Turn off Clerk's own *Delete account* option in the Clerk dashboard so deletions always go through this route.
+- The privacy policy (`app/privacy/page.tsx`) lists the same periods. Change both together.
 
 ## Limitations
 
