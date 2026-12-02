@@ -137,21 +137,71 @@ export default function Dashboard({
   const pro = status.plan === "pro";
 
   const counts: Partial<Record<Tab, number>> = { queue: status.queue.length, apps: status.connections.length };
+  const tabs = Object.keys(TAB_LABELS) as Tab[];
+
+  // Arrow keys move between tabs (WAI-ARIA tabs pattern, automatic activation).
+  function onTabKey(e: React.KeyboardEvent<HTMLButtonElement>) {
+    const i = tabs.indexOf(tab);
+    const next =
+      e.key === "ArrowDown" || e.key === "ArrowRight"
+        ? tabs[(i + 1) % tabs.length]
+        : e.key === "ArrowUp" || e.key === "ArrowLeft"
+          ? tabs[(i - 1 + tabs.length) % tabs.length]
+          : e.key === "Home"
+            ? tabs[0]
+            : e.key === "End"
+              ? tabs[tabs.length - 1]
+              : null;
+    if (!next) return;
+    e.preventDefault();
+    selectTab(next);
+    document.getElementById(`tab-${next}`)?.focus();
+  }
+
+  // Read out connection changes picked up by polling, without moving focus.
+  const statusSummary = [
+    icloudDone ? "iCloud Calendar connected." : null,
+    macDone ? "Mac helper connected." : macInstalled ? "Mac helper offline." : null,
+    claudeDone ? "Claude connected." : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <div className="dash">
-      <nav className="dash-nav" role="tablist" aria-label="Dashboard">
-        {(Object.keys(TAB_LABELS) as Tab[]).map((t) => (
-          <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => selectTab(t)}>
+      <nav className="dash-side" aria-label="Dashboard">
+      <div className="dash-nav" role="tablist" aria-label="Dashboard sections" aria-orientation="vertical">
+        {tabs.map((t) => (
+          <button
+            key={t}
+            id={`tab-${t}`}
+            type="button"
+            role="tab"
+            aria-selected={tab === t}
+            aria-controls="dash-panel"
+            tabIndex={tab === t ? 0 : -1}
+            onClick={() => selectTab(t)}
+            onKeyDown={onTabKey}
+          >
             {TAB_LABELS[t]}
-            {!!counts[t] && <span className="count">{counts[t]}</span>}
+            {!!counts[t] && (
+              <span className="count">
+                {counts[t]}
+                <span className="sr-only"> {t === "queue" ? "waiting" : "connected"}</span>
+              </span>
+            )}
           </button>
         ))}
+      </div>
       </nav>
 
-      <main className="dash-main">
+      <main id="content" className="dash-main">
+        <p className="sr-only" aria-live="polite">
+          {statusSummary}
+        </p>
+        <div id="dash-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
         {justUpgraded && (
-          <p className={pro ? "notice ok-notice" : "notice"} style={{ marginBottom: 20 }}>
+          <p className={pro ? "notice ok-notice" : "notice"} role="status" style={{ marginBottom: 20 }}>
             {pro
               ? "You’re on Pro. Thanks for upgrading!"
               : "Thanks! We’re confirming your payment with Stripe. Pro switches on automatically in a few seconds."}
@@ -169,7 +219,7 @@ export default function Dashboard({
 
             <ol className="steps">
               <li className={appleDone ? "step done" : "step"}>
-                <div className="step-num">{appleDone ? "✓" : "1"}</div>
+                <div className="step-num" aria-hidden>{appleDone ? "✓" : "1"}</div>
                 <div className="step-body">
                   <div className="step-title">
                     <h2>Connect your Apple account</h2>
@@ -268,7 +318,7 @@ export default function Dashboard({
                             Calendar, Reminders and Notes, and <strong>Allow Full Access</strong> to Reminders.
                           </li>
                         </ol>
-                        <p className="hint">
+                        <p className="hint" role="status">
                           {macDone ? "Your Mac is connected." : "Waiting for your Mac… this page updates automatically."}
                         </p>
                       </>
@@ -300,7 +350,7 @@ export default function Dashboard({
               </li>
 
               <li className={claudeDone ? "step done" : "step"}>
-                <div className="step-num">{claudeDone ? "✓" : "2"}</div>
+                <div className="step-num" aria-hidden>{claudeDone ? "✓" : "2"}</div>
                 <div className="step-body">
                   <div className="step-title">
                     <h2>Add the connector in Claude</h2>
@@ -327,7 +377,7 @@ export default function Dashboard({
               </li>
 
               <li className={appleDone && claudeDone ? "step done" : "step"}>
-                <div className="step-num">3</div>
+                <div className="step-num" aria-hidden>3</div>
                 <div className="step-body">
                   <h2>Try it</h2>
                   <p>Ask Claude:</p>
@@ -365,7 +415,7 @@ export default function Dashboard({
                   <button
                     type="button"
                     className="notice-close"
-                    aria-label="Dismiss"
+                    aria-label="Dismiss this notice"
                     onClick={() => {
                       const latest = status.recent_expired?.latest ?? "";
                       setDismissedExpiry(latest);
@@ -492,6 +542,7 @@ export default function Dashboard({
         )}
 
         {tab === "faq" && <Faq connectorUrl={connectorUrl} />}
+        </div>
       </main>
     </div>
   );
@@ -668,7 +719,11 @@ function TimeZoneRow({
           </button>
         </>
       )}
-      {error && <span className="error small">{error}</span>}
+      {error && (
+        <span className="error small" role="alert">
+          {error}
+        </span>
+      )}
     </div>
   );
 }

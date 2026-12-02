@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { CalendarIcon, NotesIcon, RemindersIcon } from "@/components/app-icons";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site";
-import { PRO_ANNUAL_PRICE_LABEL, PRO_PRICE_LABEL } from "@/lib/stripe";
+import { PRO_ANNUAL_PRICE_LABEL, PRO_PRICE_LABEL, annualPlanAvailable } from "@/lib/stripe";
 
 const APPS = [
   { icon: <CalendarIcon />, name: "Calendar", desc: "Add, move and cancel events.", tag: "iCloud" },
@@ -25,7 +25,12 @@ function priceNumber(label: string) {
   return label.match(/\d+(?:\.\d+)?/)?.[0] ?? "0";
 }
 
-export default function Home() {
+type Props = { searchParams: Promise<{ account?: string }> };
+
+export default async function Home({ searchParams }: Props) {
+  const deleted = (await searchParams).account === "deleted";
+  // Yearly is only sold through in-page checkout, so only show it when it's on sale.
+  const annual = annualPlanAvailable();
   const [amount, per] = PRO_PRICE_LABEL.split("/");
   const jsonLd = {
     "@context": "https://schema.org",
@@ -36,11 +41,13 @@ export default function Home() {
     applicationCategory: "ProductivityApplication",
     operatingSystem: "Web, macOS, iOS",
     image: `${SITE_URL}/icon.png`,
-    publisher: { "@type": "Organization", name: "RezPoint", url: "https://www.rezpoint.xyz/" },
+    publisher: { "@type": "Organization", name: "RezPoint Inc.", url: "https://www.rezpoint.xyz/" },
     offers: [
       { "@type": "Offer", name: "Free", price: "0", priceCurrency: "USD" },
       { "@type": "Offer", name: "Pro (monthly)", price: priceNumber(PRO_PRICE_LABEL), priceCurrency: "USD" },
-      { "@type": "Offer", name: "Pro (yearly)", price: priceNumber(PRO_ANNUAL_PRICE_LABEL), priceCurrency: "USD" },
+      ...(annual
+        ? [{ "@type": "Offer", name: "Pro (yearly)", price: priceNumber(PRO_ANNUAL_PRICE_LABEL), priceCurrency: "USD" }]
+        : []),
     ],
   };
   return (
@@ -50,7 +57,13 @@ export default function Home() {
         // Static, server-built JSON; "<" is escaped so it can't close the tag.
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
       />
-      <main className="home">
+      <main id="content" className="home-wrap">
+      {deleted && (
+        <p className="notice ok-notice" role="status" style={{ maxWidth: 1160, margin: "24px auto 0" }}>
+          Your account and its data have been deleted. Remember to remove the connector in Claude&rsquo;s settings.
+        </p>
+      )}
+      <div className="home">
         <div>
           <div className="status">
             <span className="dot" aria-hidden />
@@ -79,6 +92,7 @@ export default function Home() {
         </div>
 
         <div className="app-cards">
+          <h2 className="sr-only">Apps it works with</h2>
           {APPS.map((a) => (
             <div key={a.name} className="app-card">
               <div className="app-icon" aria-hidden>
@@ -92,9 +106,12 @@ export default function Home() {
             </div>
           ))}
         </div>
-      </main>
+      </div>
 
-      <section className="plans" aria-label="Plans">
+      <section className="plans" aria-labelledby="plans-title">
+        <h2 id="plans-title" className="sr-only">
+          Plans
+        </h2>
         <div className="plan">
           <h3>Free</h3>
           <p className="plan-price">
@@ -113,7 +130,8 @@ export default function Home() {
           <p className="plan-price">
             {amount}{" "}
             <span>
-              /{per ?? "month"} · or {PRO_ANNUAL_PRICE_LABEL}
+              /{per ?? "month"}
+              {annual ? ` · or ${PRO_ANNUAL_PRICE_LABEL}` : ""}
             </span>
           </p>
           <ul className="checklist">
@@ -123,6 +141,12 @@ export default function Home() {
           </ul>
         </div>
       </section>
+      <p className="disclosure">
+        Prices are in US dollars. Pro renews automatically every {annual ? "month or year" : "month"} until you cancel.
+        You can cancel anytime in the billing portal, and Pro stays active until the end of the period you&rsquo;ve paid
+        for. See the <Link href="/terms#billing">Terms of Service</Link>.
+      </p>
+      </main>
     </>
   );
 }

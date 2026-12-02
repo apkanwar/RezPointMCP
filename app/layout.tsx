@@ -3,10 +3,21 @@ import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import Link from "next/link";
 import type { Metadata } from "next";
+import { Montserrat, Rubik } from "next/font/google";
 import type { ReactNode } from "react";
 import SiteHeader from "@/components/site-header";
+import { OPERATOR } from "@/lib/legal";
 import { INDEXABLE, SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/site";
 import "./globals.css";
+
+// Self-hosted at build time, so visitors' browsers never contact Google Fonts.
+const montserrat = Montserrat({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700", "800"],
+  variable: "--font-montserrat",
+  display: "swap",
+});
+const rubik = Rubik({ subsets: ["latin"], weight: ["400", "500", "600", "700", "800"], variable: "--font-rubik", display: "swap" });
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -36,17 +47,11 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
-        {/* eslint-disable-next-line @next/next/no-page-custom-font */}
-        <link
-          rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&family=Rubik:wght@400;500;600;700;800&display=swap"
-        />
-      </head>
+    <html lang="en" className={`${montserrat.variable} ${rubik.variable}`}>
       <body>
+        <a className="skip-link" href="#content">
+          Skip to content
+        </a>
         <ClerkProvider
           signInUrl="/sign-in"
           afterSignOutUrl="/"
@@ -62,8 +67,13 @@ export default function RootLayout({ children }: { children: ReactNode }) {
               colorInputForeground: "#0d1526",
               colorNeutral: "#0d1526",
               colorBorder: "rgba(0, 20, 80, 0.14)",
-              fontFamily: "Montserrat, system-ui, sans-serif",
+              fontFamily: "var(--font-montserrat), Montserrat, system-ui, sans-serif",
               borderRadius: "12px",
+            },
+            elements: {
+              // Accounts are deleted from Settings → Delete account, which also removes the
+              // user's data and checks billing; hide Clerk's own deletion section.
+              profileSection__danger: { display: "none" },
             },
           }}
         >
@@ -71,10 +81,11 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           {children}
         </ClerkProvider>
         <footer className="site-footer">
-          <p>© {new Date().getFullYear()} RezPoint</p>
+          <p>
+            © {new Date().getFullYear()} {OPERATOR}
+          </p>
           <nav className="footer-links" aria-label="Legal">
             <Link href="/privacy">Privacy Policy</Link>
-            <Link href="/terms">Terms of Service</Link>
           </nav>
         </footer>
         <Analytics />

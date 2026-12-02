@@ -54,9 +54,9 @@ export default async function DashboardPage({ searchParams }: Props) {
 
 function VerifyEmail({ email }: { email: string | null }) {
   return (
-    <main className="page narrow">
+    <main id="content" className="page narrow">
       <div className="card">
-        <h2>Verify your email</h2>
+        <h1>Verify your email</h1>
         <p>
           Please verify {email ? <strong>{email}</strong> : "your email address"} before connecting your Apple apps.
           Open your account menu (top right) to resend the verification or change the address.

@@ -1,7 +1,9 @@
 "use client";
 
 import { EmbeddedCheckout, EmbeddedCheckoutProvider } from "@stripe/react-stripe-js";
-import { loadStripe, type Stripe } from "@stripe/stripe-js";
+// The "pure" entry loads Stripe.js only when checkout starts, not on every page.
+import type { Stripe } from "@stripe/stripe-js";
+import { loadStripe } from "@stripe/stripe-js/pure";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api-fetch";
 import { OPEN_PRO_EVENT } from "@/lib/pro-modal";
@@ -26,6 +28,20 @@ const BENEFITS = [
   "Cancel anytime from the billing portal",
 ];
 
+/** "US$4.99/month" -> 4.99 */
+function amountOf(label: string) {
+  return Number(label.match(/\d+(?:\.\d+)?/)?.[0] ?? NaN);
+}
+
+/** Whole months saved by paying yearly, from the two price labels (0 if unknown). */
+function monthsSaved(monthly: string, yearly: string | null) {
+  if (!yearly) return 0;
+  const m = amountOf(monthly);
+  const y = amountOf(yearly);
+  if (!(m > 0) || !(y > 0)) return 0;
+  return Math.max(0, Math.floor((m * 12 - y) / m + 0.05));
+}
+
 /** "US$49/year" -> ["US$49", "year"] */
 function splitPrice(label: string) {
   const [amount, per] = label.split("/");
@@ -43,6 +59,15 @@ export default function PlanButton({ info }: { info: PlanInfo }) {
   const pro = info.plan === "pro";
   const interval = yearly && info.annualPriceLabel ? "year" : "month";
   const [amount, per] = splitPrice(interval === "year" ? info.annualPriceLabel! : info.priceLabel);
+  const saved = monthsSaved(info.priceLabel, info.annualPriceLabel);
+
+  function onIntervalKey(e: React.KeyboardEvent<HTMLButtonElement>) {
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
+    e.preventDefault();
+    const next = !yearly;
+    setYearly(next);
+    document.getElementById(next ? "interval-year" : "interval-month")?.focus();
+  }
 
   useEffect(() => {
     const openModal = () => setOpen(true);
@@ -92,7 +117,7 @@ export default function PlanButton({ info }: { info: PlanInfo }) {
     <>
       {pro ? (
         <button type="button" className="btn btn-small btn-pro" onClick={() => setOpen(true)}>
-          ★ Pro
+          <span aria-hidden>★</span> Pro
         </button>
       ) : (
         <button type="button" className="btn btn-small btn-primary" onClick={() => setOpen(true)}>
@@ -100,7 +125,14 @@ export default function PlanButton({ info }: { info: PlanInfo }) {
         </button>
       )}
 
-      <dialog ref={dialog} className={checkout ? "modal modal-wide theme-light" : "modal theme-light"} onClose={close} onCancel={close}>
+      <dialog
+        ref={dialog}
+        className={checkout ? "modal modal-wide theme-light" : "modal theme-light"}
+        aria-labelledby={checkout ? undefined : "pro-title"}
+        aria-label={checkout ? "Checkout" : undefined}
+        onClose={close}
+        onCancel={close}
+      >
         <button type="button" className="modal-close" aria-label="Close" onClick={close}>
           ×
         </button>
@@ -114,7 +146,7 @@ export default function PlanButton({ info }: { info: PlanInfo }) {
         ) : pro ? (
           <>
             <p className="eyebrow">Your plan</p>
-            <h2>You&rsquo;re on Pro</h2>
+            <h2 id="pro-title">You&rsquo;re on Pro</h2>
             <p className="muted">
               {info.pastDue
                 ? "There was a problem with your last payment. Update your card to keep Pro."
@@ -139,16 +171,32 @@ export default function PlanButton({ info }: { info: PlanInfo }) {
           <>
             <p className="eyebrow">RezPoint Pro</p>
             {info.annualPriceLabel && (
-              <div className="interval-toggle" role="radiogroup" aria-label="Billing">
-                <button type="button" role="radio" aria-checked={!yearly} onClick={() => setYearly(false)}>
+              <div className="interval-toggle" role="radiogroup" aria-label="Billing period">
+                <button
+                  id="interval-month"
+                  type="button"
+                  role="radio"
+                  aria-checked={!yearly}
+                  tabIndex={yearly ? -1 : 0}
+                  onClick={() => setYearly(false)}
+                  onKeyDown={onIntervalKey}
+                >
                   Monthly
                 </button>
-                <button type="button" role="radio" aria-checked={yearly} onClick={() => setYearly(true)}>
-                  Yearly <span className="save">2 months free</span>
+                <button
+                  id="interval-year"
+                  type="button"
+                  role="radio"
+                  aria-checked={yearly}
+                  tabIndex={yearly ? 0 : -1}
+                  onClick={() => setYearly(true)}
+                  onKeyDown={onIntervalKey}
+                >
+                  Yearly {saved > 0 && <span className="save">{saved} months free</span>}
                 </button>
               </div>
             )}
-            <h2>
+            <h2 id="pro-title">
               {amount}
               <span className="per">/{per}</span>
             </h2>
@@ -170,7 +218,11 @@ export default function PlanButton({ info }: { info: PlanInfo }) {
             >
               Continue to checkout
             </button>
-            <p className="hint center">Secure payment by Stripe.</p>
+            <p className="hint center">
+              Secure payment by Stripe. Prices in US dollars. Pro renews automatically every {per} at {amount} until you
+              cancel. Cancel anytime in the billing portal and keep Pro until the end of the period you&rsquo;ve paid
+              for. See the <a href="/terms#billing">Terms</a>.
+            </p>
           </>
         )}
       </dialog>
