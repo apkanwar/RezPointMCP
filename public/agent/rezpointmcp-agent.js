@@ -1,12 +1,13 @@
 // RezPointMCP agent: runs on the user's Mac (osascript -l JavaScript), polls the
-// command queue in Supabase and executes Calendar / Reminders / Notes actions.
+// RezPointMCP site for queued commands and executes Calendar / Reminders / Notes
+// actions. It never talks to the database directly.
 //
 // Config: ~/Library/Application Support/RezPointMCP/config.json
-//   { "supabase_url", "supabase_key", "agent_token", "poll_seconds" }
+//   { "server_url", "agent_token", "poll_seconds" }
 
 ObjC.import("Foundation");
 
-const AGENT_VERSION = "0.4.0";
+const AGENT_VERSION = "0.5.0";
 const sys = Application.currentApplication();
 sys.includeStandardAdditions = true;
 
@@ -14,6 +15,7 @@ const HOME = ObjC.unwrap($.NSHomeDirectory());
 const DIR = HOME + "/Library/Application Support/RezPointMCP";
 const CONFIG_PATH = DIR + "/config.json";
 const BODY_PATH = DIR + "/.request.json";
+const HEADERS_PATH = DIR + "/.request-headers";
 const LOG_PATH = DIR + "/agent.log";
 // Installed helpers run inside "RezPoint Helper.app" (see install.sh) so macOS
 // can grant them Reminders access; older installs ran under plain osascript.
@@ -67,12 +69,20 @@ function fail(message) {
   throw new Error(message);
 }
 
-function rpc(cfg, fn, args) {
-  writeFile(BODY_PATH, JSON.stringify(args));
+// Writes a file only the user can read (it holds the agent token).
+function writePrivate(path, text) {
+  writeFile(path, text);
+  sh("chmod 600 " + shq(path));
+}
+
+// POST to the site's agent API (/api/agent/<path>) with the agent token as a
+// bearer token. The token is passed to curl in a file, not on the command line.
+function api(cfg, path, args) {
+  writePrivate(BODY_PATH, JSON.stringify(args));
   const out = sh(
     "curl -sS -m 30 -X POST " +
-      shq(cfg.supabase_url.replace(/\/$/, "") + "/rest/v1/rpc/" + fn) +
-      " -H " + shq("apikey: " + cfg.supabase_key) +
+      shq(cfg.server_url.replace(/\/$/, "") + "/api/agent/" + path) +
+      " -H @" + shq(HEADERS_PATH) +
       " -H 'content-type: application/json'" +
       " --data-binary @" + shq(BODY_PATH) +
       " -w '\\n%{http_code}'",
@@ -80,9 +90,9 @@ function rpc(cfg, fn, args) {
   const nl = out.lastIndexOf("\n");
   const status = parseInt(out.slice(nl + 1), 10);
   const body = out.slice(0, nl);
-  const json = body ? JSON.parse(body) : null;
+  const json = safe(() => (body ? JSON.parse(body) : null));
   if (!(status >= 200 && status < 300)) {
-    throw new Error("RPC " + fn + " failed (" + status + "): " + (json && json.message ? json.message : body));
+    throw new Error(path + " failed (" + status + "): " + (json && json.error ? json.error : body.slice(0, 200)));
   }
   return json;
 }
@@ -869,6 +879,8 @@ function main() {
   const raw = readFile(CONFIG_PATH);
   if (!raw) fail("Missing config at " + CONFIG_PATH + " - run install.sh first");
   const cfg = JSON.parse(raw);
+  if (!cfg.server_url || !cfg.agent_token) fail("Config at " + CONFIG_PATH + " is incomplete - re-run the install command from Settings");
+  writePrivate(HEADERS_PATH, "authorization: Bearer " + cfg.agent_token + "\n");
   const pollSeconds = cfg.poll_seconds || 2;
   log("RezPointMCP agent " + AGENT_VERSION + " starting");
   warmUp();
@@ -885,7 +897,7 @@ function main() {
 
     let commands = [];
     try {
-      commands = rpc(cfg, "agent_claim", { p_agent_token: cfg.agent_token, p_agent_info: info, p_limit: 5 }) || [];
+      commands = api(cfg, "claim", { agent_info: info, limit: 5 }) || [];
       backoff = pollSeconds;
     } catch (e) {
       log("poll failed:", e.message);
@@ -905,13 +917,7 @@ function main() {
       }
       log(cmd.app + "." + cmd.action, ok ? "ok" : "failed: " + error, "(" + (Date.now() - started) + "ms)");
       try {
-        rpc(cfg, "agent_complete", {
-          p_agent_token: cfg.agent_token,
-          p_command_id: cmd.id,
-          p_ok: ok,
-          p_result: result,
-          p_error: error,
-        });
+        api(cfg, "complete", { command_id: cmd.id, ok: ok, result: result, error: error });
       } catch (e) {
         log("reporting result failed:", e.message);
       }

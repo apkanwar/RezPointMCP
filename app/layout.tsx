@@ -86,6 +86,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           </p>
           <nav className="footer-links" aria-label="Legal">
             <Link href="/privacy">Privacy Policy</Link>
+            <Link href="/terms">Terms of Service</Link>
           </nav>
         </footer>
         <Analytics />

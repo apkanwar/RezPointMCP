@@ -65,12 +65,6 @@ export default async function Home({ searchParams }: Props) {
       )}
       <div className="home">
         <div>
-          <div className="status">
-            <span className="dot" aria-hidden />
-            <span>
-              <strong>Free to use</strong> · works wherever you use Claude
-            </span>
-          </div>
           <h1 className="headline">
             <span>Your Apple apps,</span>
             <span>
@@ -141,11 +135,6 @@ export default async function Home({ searchParams }: Props) {
           </ul>
         </div>
       </section>
-      <p className="disclosure">
-        Prices are in US dollars. Pro renews automatically every {annual ? "month or year" : "month"} until you cancel.
-        You can cancel anytime in the billing portal, and Pro stays active until the end of the period you&rsquo;ve paid
-        for. See the <Link href="/terms#billing">Terms of Service</Link>.
-      </p>
       </main>
     </>
   );

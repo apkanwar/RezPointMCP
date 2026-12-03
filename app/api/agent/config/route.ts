@@ -1,8 +1,5 @@
-import { publicSupabaseConfig } from "@/lib/db";
-
-// Public config the Mac agent needs to poll the queue directly in Supabase
-// (the key is the publishable key; every RPC still requires the agent token).
+// Settings install.sh merges into the Mac helper's config.json. The helper talks
+// only to this site (/api/agent/claim and /api/agent/complete), never to Supabase.
 export function GET() {
-  const { url, key } = publicSupabaseConfig();
-  return Response.json({ supabase_url: url, supabase_key: key, poll_seconds: 2 });
+  return Response.json({ poll_seconds: 2 });
 }

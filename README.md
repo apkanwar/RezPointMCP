@@ -20,13 +20,14 @@ Apple has no web API for Notes or Reminders. This project uses a small agent on 
 
 ```
 Claude ──MCP──▶ Vercel (Next.js, /api/mcp/<token>) ──▶ Supabase (command queue)
-                                                              ▲
-                              Mac agent (launchd + osascript) ─┘ polls, runs, reports result
+                        ▲
+                        └─ /api/agent/claim, /api/agent/complete
+                           Mac agent (launchd + osascript): polls, runs, reports result
 ```
 
 1. Claude calls a tool such as `calendar_create_event` on the Vercel-hosted MCP server.
 2. The server queues the command in Supabase and waits up to ~45s for the result.
-3. The agent on your Mac claims the command, runs it against Calendar, Reminders or Notes, and writes the result back.
+3. The agent on your Mac claims the command through the Vercel app, runs it against Calendar, Reminders or Notes, and writes the result back.
 4. The server returns the result to Claude. If the Mac is asleep, a change stays queued (24 hours on Free, until the Mac is back on Pro; lookups are skipped after 2 minutes), and Claude can check on it with `check_command`.
 
 Your calendars, reminders and notes stay in iCloud and on your Mac. The queue holds the parameters and results of each command (including lookups, such as a note's text) until the Mac reports back; finished changes are deleted after 7 days and finished lookups after 1 day.
@@ -143,13 +144,15 @@ URL-based client IDs (Client ID Metadata Documents) are also supported. Access t
    insert into private.settings (key, value)
    values ('server_secret_hash', encode(extensions.digest('<SERVER_SECRET>', 'sha256'), 'hex'));
    ```
-2. **Vercel:** import this repo and set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SERVER_SECRET`, `ENCRYPTION_KEY`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` (see `.env.example`). The Clerk keys can come from the Vercel Marketplace integration. Set `PUBLIC_URL` to the canonical origin (e.g. `https://mcp.rezpoint.xyz`). It becomes the OAuth issuer and connector URL, and production `*.vercel.app` page visits redirect to it.
+2. **Vercel:** import this repo and set `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SERVER_SECRET`, `ENCRYPTION_KEY`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` (see `.env.example`). The Clerk keys can come from the Vercel Marketplace integration. Set `PUBLIC_URL` to the canonical origin (e.g. `https://mcp.rezpoint.xyz`). It becomes the OAuth issuer and connector URL, and production `*.vercel.app` page visits redirect to it.
 
 ### Security model
 
-- Every table has RLS enabled and no policies, so the publishable key alone can't read anything. All access goes through `SECURITY DEFINER` RPCs.
+- Every table has RLS enabled and no policies. All access goes through `SECURITY DEFINER` RPCs that only `service_role` may execute (`anon` and `authenticated` have no EXECUTE grant). The Vercel app calls them with the Supabase secret key (`SUPABASE_SECRET_KEY`), which never leaves the server, so the publishable key can't call anything.
+- The Mac helper never talks to Supabase: it polls `/api/agent/claim` and reports to `/api/agent/complete` with its agent token. Helpers installed before version 0.5.0 called Supabase directly and must re-run the install command from Settings.
+- New database functions must `grant execute … to service_role` only.
 - **Agent and MCP RPCs** require the caller's bearer token: the agent token (`amag_`), an OAuth access token (`amoa_`) or a private connector token (`amcp_`).
-- **Auth and OAuth RPCs** also require `SERVER_SECRET`, which only the Vercel app holds, so they can't be called directly with the public key.
+- **Auth and OAuth RPCs** also require `SERVER_SECRET`, which only the Vercel app holds, so they can't be called with the secret key alone.
 - **Sign-in is handled by Clerk:** email verification, password reset and optional social or two-factor sign-in. After verifying the Clerk session, the server identifies the account to the database as `clerk:<userId>`. That form is only accepted by RPCs that also require `SERVER_SECRET`. Accounts are created on first sign-in, and only for a verified primary email.
 - All tokens are 256-bit random values and only their SHA-256 hashes are stored.
 - **iCloud credentials:** app-specific passwords are encrypted with AES-256-GCM by the Vercel app before storage, with `ENCRYPTION_KEY` held only in Vercel. An app-specific password can't sign in to the Apple ID or change the account, and the user can revoke it at account.apple.com. Connection attempts are limited to 10 per hour per IP.
