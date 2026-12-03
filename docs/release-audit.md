@@ -23,8 +23,8 @@ Checklist: *Catch All Mary's* (legal, privacy, security, accessibility and relea
 
 | Status | Count |
 |---|---:|
-| PASS | 40 |
-| NEEDS ATTENTION | 7 |
+| PASS | 42 |
+| NEEDS ATTENTION | 6 |
 | N/A | 6 |
 | LEGAL REVIEW | 9 |
 | NOT VERIFIED | 6 |
@@ -74,10 +74,10 @@ Rows marked "PASS / LEGAL REVIEW" are counted as PASS here and listed again unde
 | Refund and cancellation | PASS | Terms `#billing`; Stripe portal |
 | Cookie / tracking notice | PASS | Privacy policy "Cookies": only Clerk session cookies, Stripe checkout cookies and one localStorage key. No banner, since nothing non-essential is used |
 | Business identification | NEEDS ATTENTION | "© RezPoint Inc." in the footer; operator, jurisdiction and contact email in the Privacy Policy and Terms. Postal address and phone are not shown (NA-2) |
-| Pricing disclosures | PASS | Landing table and disclosure, Pro modal `modal-terms`, Stripe `custom_text[submit][message]` |
+| Pricing disclosures | PASS | Landing plan cards show US$ prices; renewal and cancellation terms in the Pro modal `modal-terms` (shown before checkout), Stripe `custom_text[submit][message]` and Terms §billing. The landing-page disclosure paragraph was removed at the owner's request |
 | Tax obligations | LEGAL REVIEW | Stripe Tax isn't enabled; GST/HST registration and foreign digital-services tax are not assessed (LR-2) |
 | AI / product disclaimer | PASS | The consent screen and privacy policy say results go to Claude; Terms "Changes made on your behalf" |
-| Policies reachable | PASS | Privacy Policy in the footer on every page (owner chose a two-item footer); Terms linked from the pricing disclosure, the Pro modal and the Privacy Policy |
+| Policies reachable | PASS | Privacy Policy and Terms of Service in the footer on every page; Terms also linked from the Pro modal and the Privacy Policy |
 
 ### Stage 2B: privacy and data protection
 
@@ -111,7 +111,7 @@ Rows marked "PASS / LEGAL REVIEW" are counted as PASS here and listed again unde
 | Subscription terms before purchase | PASS | Modal, pricing table, Stripe custom text |
 | Cancellation as easy as signup | PASS | Billing portal linked from the account menu |
 | No dark patterns / fake reviews / scarcity | PASS | No testimonials, counts or timers. The yearly "N months free" is now calculated from the prices |
-| Unsupported claims | NEEDS ATTENTION | The original pill "Free to use · works wherever you use Claude" is kept. Reminders and Notes also need a Mac (NA-10) |
+| Unsupported claims | PASS | The "Free to use · works wherever you use Claude" pill was removed (NA-10, fixed). Plan cards label Reminders and Notes as Mac |
 | Payment handling | PASS | Stripe-hosted checkout; no card data stored |
 | EU/UK withdrawal right | LEGAL REVIEW | Only if those markets are targeted (LR-6) |
 
@@ -162,7 +162,8 @@ Rows marked "PASS / LEGAL REVIEW" are counted as PASS here and listed again unde
 | HTTPS, token hashing, encryption at rest | PASS | Existing: AES-256-GCM, SHA-256 token hashes, RLS with no policies |
 | Server-side authorisation | PASS | Server-secret gated RPCs; new `account_delete` follows the same pattern |
 | CSRF / Origin checks | PASS | `withSession` checks the same origin (covers the new delete route) |
-| Secrets not in client | PASS | Only publishable keys are public |
+| Secrets not in client | PASS | Only the Clerk publishable key is public. The server calls Supabase with the secret key; the Mac helper no longer receives any Supabase key |
+| Database function grants | PASS | All 41 Supabase advisor lints (`anon_security_definer_function_executable`) fixed: `anon`/`authenticated` lose EXECUTE on every public function (`20261203000000_revoke_anon_rpc.sql`); the Mac helper uses `/api/agent/claim` and `/api/agent/complete` |
 | Security headers | NEEDS ATTENTION | X-Frame-Options, frame-ancestors, nosniff and Referrer-Policy are set; no full CSP; HSTS not confirmed on the live domain (NA-5) |
 | Rate limits | NEEDS ATTENTION | No limits on `/oauth/token`, `/api/mcp` or account APIs (NA-6, pre-existing) |
 | Vulnerable dependencies | PASS | `npm audit --omit=dev`: 0 vulnerabilities after upgrading `next`, the MCP server SDK and `zod`; it was 1 critical and 4 high (NA-7, fixed) |
@@ -260,7 +261,7 @@ Rows marked "PASS / LEGAL REVIEW" are counted as PASS here and listed again unde
 - **Action (if reconsidered):** a slightly deeper blue for text and button backgrounds only (for example #0077cc), and a darker muted grey (#5b6a87). The brand mark can keep #0099ff.
 
 **NA-10. Hero pill: "works wherever you use Claude"**
-- **Status:** NEEDS ATTENTION
+- **Status:** FIXED (pill removed at the owner's request)
 - **Priority:** Low.
 - **Issue:** Calendar and Contacts work wherever Claude does, but Reminders and Notes also need the Mac helper. The pulsing green dot beside it reads as a live status.
 - **Action (optional):** reword to "Calendar works wherever you use Claude", or drop the dot.

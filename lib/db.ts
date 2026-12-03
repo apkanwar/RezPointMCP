@@ -1,6 +1,7 @@
 // Thin PostgREST RPC client. The database exposes only SECURITY DEFINER
-// functions: agent/MCP ones are gated by bearer tokens, auth/OAuth ones also
-// require SERVER_SECRET, which only this app holds.
+// functions, executable by service_role alone: this app calls them with the
+// Supabase secret key, which never leaves the server. Agent/MCP functions are
+// also gated by bearer tokens; auth/OAuth ones also require SERVER_SECRET.
 
 export class RpcError extends Error {
   constructor(
@@ -14,9 +15,9 @@ export class RpcError extends Error {
 
 function config() {
   const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_PUBLISHABLE_KEY;
+  const key = process.env.SUPABASE_SECRET_KEY;
   if (!url || !key) {
-    throw new Error("SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY must be set");
+    throw new Error("SUPABASE_URL and SUPABASE_SECRET_KEY must be set");
   }
   return { url: url.replace(/\/$/, ""), key };
 }
@@ -54,6 +55,3 @@ export function appError(err: unknown): string | null {
   return err instanceof RpcError && err.code === "P0001" ? err.message : null;
 }
 
-export function publicSupabaseConfig() {
-  return config();
-}
