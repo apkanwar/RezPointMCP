@@ -8,14 +8,15 @@
 // Signing needs a Mac signed in to iCloud. Apple's certificate in the signed file
 // lasts about a year, so sign it again before it runs out (see the README).
 //
-// The helper passes a JSON file and reads the text that comes back:
-//   { op: "check" }                                  -> READY
-//   { op: "create", title, markdown }                -> CREATED, then the note as Markdown
-//   { op: "append", title, after, before, markdown } -> APPENDED, then the note as Markdown
-//                                                       or NOT_FOUND and how many notes matched
-// Shortcuts can't look a note up by its AppleScript id, so "append" finds it by title
-// and creation time (after/before, UTC). Run by hand, without input, the shortcut
-// only asks for access to Notes and says when it's ready.
+// The helper passes a JSON file, { title, after, before, markdown }, and reads the text
+// that comes back. Shortcuts can't look a note up by its AppleScript id, so it's found by
+// title and creation time (after/before, UTC):
+//   OK                 markdown was added to the end of the note
+//   OK, then Markdown  no markdown was given, so this is what the note says now
+//   NOT_FOUND 2        how many notes were found, when it isn't exactly one with that title
+//
+// macOS asks for permission once per action (looking notes up, adding to one), so
+// each appears only once here. The helper triggers both questions during setup.
 
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -27,8 +28,8 @@ const OUT = fileURLToPath(new URL("../public/agent/rezpoint-checklist.shortcut",
 
 // Comparison codes used by Shortcuts' If and Find actions.
 const IS = 4;
-const IS_NOT = 5;
 const CONTAINS = 99;
+const HAS_A_VALUE = 100;
 const HAS_NO_VALUE = 101;
 const IS_BETWEEN = 1003;
 
@@ -67,8 +68,7 @@ function build() {
       OutputName: action.name,
       ...(Aggrandizements.length ? { Aggrandizements } : {}),
     });
-  const AS_TEXT = { Type: "WFCoercionVariableAggrandizement", CoercionItemClass: "WFStringContentItem" };
-  const AS_MARKDOWN = { Type: "WFPropertyVariableAggrandizement", PropertyName: "markdownStringContent" };
+  const property = (PropertyName) => ({ Type: "WFPropertyVariableAggrandizement", PropertyName });
   const INPUT = attachment({ Type: "ExtensionInput" });
   const text = (...parts) => {
     let string = "";
@@ -88,30 +88,15 @@ function build() {
     block({ WFControlFlowMode: 2 });
   };
   const stopWith = (...parts) => add("is.workflow.actions.output", { WFOutput: text(...parts) });
-  const findNotes = (rows, params) =>
-    addNotes("is.workflow.actions.filter.notes", "notes", {
-      WFContentItemFilter: {
-        WFSerializationType: "WFContentPredicateTableTemplate",
-        Value: {
-          WFActionParameterFilterPrefix: 1, // match all rows
-          WFContentPredicateBoundedDate: false,
-          WFActionParameterFilterTemplates: rows.map((row) => ({ Removable: true, ...row })),
-        },
-      },
-      ...params,
-    });
-  // Looking up any one note is enough for macOS to ask for access.
-  const askForAccess = () => findNotes([], { WFContentItemLimitEnabled: true, WFContentItemLimitNumber: 1 });
 
   add("is.workflow.actions.comment", {
     WFCommentActionText:
       "RezPoint uses this shortcut to make checklists in Notes and add to them when you ask Claude. Keep it named “RezPoint Checklist”.",
   });
   when(INPUT, HAS_NO_VALUE, {}, () => {
-    askForAccess();
     add("is.workflow.actions.alert", {
-      WFAlertActionTitle: "RezPoint Checklist is ready",
-      WFAlertActionMessage: "Claude can now make checklists in Notes and add to them. You don’t need to run this shortcut yourself.",
+      WFAlertActionTitle: "Nothing to do here",
+      WFAlertActionMessage: "RezPoint runs this shortcut for you when you ask Claude for a checklist.",
       WFAlertActionCancelButtonShown: false,
     });
     add("is.workflow.actions.exit", {});
@@ -124,57 +109,62 @@ function build() {
       { WFGetDictionaryValueType: "Value", WFDictionaryKey, WFInput: ref(request) },
       "Dictionary Value",
     );
-  const op = value("op");
+  const date = (key) => add("is.workflow.actions.detect.date", { WFInput: ref(value(key)) }, "Dates");
   const title = value("title");
   const markdown = value("markdown");
-  const onOp = (name, body) => when(ref(op, AS_TEXT), IS, { WFConditionalActionString: name }, body);
+  const after = date("after");
+  const before = date("before");
 
-  onOp("check", () => {
-    askForAccess();
-    stopWith("READY");
+  const note = addNotes("com.apple.Notes.NoteEntity", "NoteEntity", {
+    WFContentItemFilter: {
+      WFSerializationType: "WFContentPredicateTableTemplate",
+      Value: {
+        WFActionParameterFilterPrefix: 1, // match all rows
+        WFContentPredicateBoundedDate: false,
+        WFActionParameterFilterTemplates: [
+          { Property: "Name", Operator: CONTAINS, Removable: true, Values: { String: text(ref(title)) } },
+          {
+            Property: "Creation Date",
+            Operator: IS_BETWEEN,
+            Removable: true,
+            Values: { Date: ref(after), AnotherDate: ref(before) },
+          },
+        ],
+      },
+    },
   });
+  const count = add("is.workflow.actions.count", { WFCountType: "Items", Input: ref(note) }, "Count");
+  const name = add("is.workflow.actions.gettext", { WFTextActionText: text(ref(note, property("Name"))) }, "Text");
 
-  // Create Note and Append to Note predate App Intents. Notes ignores the App Intents
-  // names of their text (seen on macOS 27.3) and reads the older WF… ones, so set both.
-  onOp("create", () => {
-    const contents = text(ref(markdown));
-    const note = addNotes("com.apple.mobilenotes.SharingExtension", "CreateNoteLinkAction", {
-      name: text(ref(title)),
-      contents,
-      WFCreateNoteInput: contents,
-      interpretAsMarkdown: true,
-      OpenWhenRun: false,
+  // Notes ignores the title when no note has it, and then finds any note from that time.
+  // So only touch a note that's the single match and really has the title.
+  when(ref(count), IS, { WFNumberValue: 1 }, () => {
+    when(ref(name), CONTAINS, { WFConditionalActionString: text(ref(title)) }, () => {
+      when(ref(markdown), HAS_A_VALUE, {}, () => {
+        const addition = text(ref(markdown));
+        addNotes("is.workflow.actions.appendnote", "AppendToNoteLinkAction", {
+          operation: "append",
+          // Both the App Intents names and the older WF… ones: which of them Notes reads
+          // isn't documented, and its Create Note action only reads the older one.
+          entity: ref(note),
+          WFNote: ref(note),
+          text: addition,
+          WFInput: addition,
+          interpretAsMarkdown: true,
+        });
+        stopWith("OK");
+      });
+      stopWith("OK\n", ref(note, property("Markdown Body")));
     });
-    stopWith("CREATED\n", ref(note, AS_MARKDOWN));
   });
-
-  onOp("append", () => {
-    const date = (key) => add("is.workflow.actions.detect.date", { WFInput: ref(value(key)) }, "Dates");
-    const after = date("after");
-    const before = date("before");
-    const note = findNotes([
-      { Property: "Name", Operator: CONTAINS, Values: { String: text(ref(title)) } },
-      { Property: "Creation Date", Operator: IS_BETWEEN, Values: { Date: ref(after), AnotherDate: ref(before) } },
-    ]);
-    const count = add("is.workflow.actions.count", { WFCountType: "Items", Input: ref(note) }, "Count");
-    when(ref(count), IS_NOT, { WFNumberValue: 1 }, () => stopWith("NOT_FOUND ", ref(count)));
-    const addition = text(ref(markdown));
-    addNotes("is.workflow.actions.appendnote", "AppendToNoteLinkAction", {
-      operation: "append",
-      entity: ref(note),
-      WFNote: ref(note),
-      text: addition,
-      WFInput: addition,
-      interpretAsMarkdown: true,
-    });
-    stopWith("APPENDED\n", ref(note, AS_MARKDOWN));
-  });
+  stopWith("NOT_FOUND ", ref(count));
 
   return {
     WFWorkflowClientVersion: "4018.0.4",
     WFWorkflowMinimumClientVersion: 900,
     WFWorkflowMinimumClientVersionString: "900",
-    WFWorkflowIcon: { WFWorkflowIconStartColor: 4274264319, WFWorkflowIconGlyphNumber: 61440 }, // yellow, like Notes
+    // A robot on pink. Shortcuts can't use a picture, so this is the closest to RezPoint's icon.
+    WFWorkflowIcon: { WFWorkflowIconStartColor: 3980825855, WFWorkflowIconGlyphNumber: 61566 },
     WFWorkflowTypes: [],
     WFQuickActionSurfaces: [],
     WFWorkflowInputContentItemClasses: ["WFGenericFileContentItem", "WFStringContentItem"],

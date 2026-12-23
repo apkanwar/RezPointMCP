@@ -7,7 +7,7 @@
 
 ObjC.import("Foundation");
 
-const AGENT_VERSION = "0.5.0";
+const AGENT_VERSION = "0.6.0";
 const sys = Application.currentApplication();
 sys.includeStandardAdditions = true;
 
@@ -712,7 +712,7 @@ function escapeHtml(s) {
   return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-// Notes are written as plain text with "# " headings, "- "/"* " bullets and
+// Note text is plain text with "# " headings, "- "/"* " bullets and
 // "- [ ] "/"- [x] " checklist items.
 const HEADING = /^#{1,3}\s+(.*)$/;
 const BULLET = /^\s*[-*]\s+(.*)$/;
@@ -747,6 +747,34 @@ function textToHtml(text) {
   return out.join("");
 }
 
+// That text as Markdown for the checklist shortcut. Anything else that Markdown
+// would treat as formatting is escaped, so it shows up as written. Web addresses
+// aren't: Notes makes them links as they are, backslashes included.
+function textToMarkdown(text) {
+  const escape = (s) =>
+    s.trim()
+      .replace(/((?:https?:\/\/|www\.)[^\s<>]+)|[\\`*_[\]<>&#~|]/g, (m, link) => link || "\\" + m)
+      .replace(/^([-+=]|\d+(?=[.)]))/, (m) => (/\d/.test(m) ? m + "\\" : "\\" + m));
+  const out = [];
+  let inList = false;
+  for (const raw of String(text).split(/\r?\n/)) {
+    const item = CHECK_ITEM.exec(raw);
+    const bullet = BULLET.exec(raw);
+    const heading = HEADING.exec(raw);
+    if (bullet) {
+      const indent = inList ? /^\s*/.exec(raw)[0].replace(/\t/g, "    ") : "";
+      const box = item ? (/x/i.test(item[1]) ? "[x] " : "[ ] ") : "";
+      out.push(indent + "- " + box + escape(item ? item[2] : bullet[1]));
+    } else {
+      // Without a blank line, text right after a list would join its last item.
+      if (inList && !heading && raw.trim()) out.push("");
+      out.push(heading ? "## " + escape(heading[1]) : escape(raw));
+    }
+    inList = !!bullet;
+  }
+  return out.join("\n");
+}
+
 function noteHtml(title, body) {
   return "<div><h1>" + escapeHtml(title) + "</h1></div>" + textToHtml(body);
 }
@@ -765,6 +793,137 @@ function noteSummary(n, withSnippet) {
     summary.snippet = text.slice(0, 200);
   }
   return summary;
+}
+
+// Checklists ------------------------------------------------------------------
+// AppleScript can't make checklists, and changing a note's body through it turns
+// the ones it has into bullets. Notes' Shortcuts actions can make them, so they go
+// through "RezPoint Checklist", a shortcut the user adds during setup. See
+// scripts/build-checklist-shortcut.mjs for what it reads and returns.
+
+const CHECKLIST_IN = DIR + "/.checklist-request.json";
+const CHECKLIST_OUT = DIR + "/.checklist-result";
+const CHECKLIST_KNOWN = DIR + "/checklists.json";
+const TOO_SLOW = 'the "RezPoint Checklist" shortcut took too long. If the Mac asks to allow it, click Always Allow and try again.';
+const NOTES_ACTIONS = "/System/Applications/Notes.app/Contents/Resources/Metadata.appintents/extract.actionsdata";
+
+// unsupported: this macOS can't do it. missing: the shortcut hasn't been added.
+// asking: added, and macOS is about to ask the user to allow it. blocked: that
+// didn't work out. ready: it works.
+const checklists = { state: "missing", id: null, error: null, copies: [], tries: 0 };
+// Kept across restarts: the copy of the shortcut that last worked, and the ones that were there.
+let known = { ready: null, seen: [] };
+
+function setChecklists(state, error) {
+  if (state !== checklists.state) log("checklists:", state, error || "");
+  if (state === "ready" || state === "blocked") {
+    known = { ready: state === "ready" ? checklists.id : null, seen: checklists.copies };
+    writeFile(CHECKLIST_KNOWN, JSON.stringify(known));
+  }
+  checklists.state = state;
+  checklists.error = error || null;
+}
+
+// Notices when the shortcut is added, added again or removed. A copy that's new is
+// always tried. With several, that's the newest, which is listed first and has the
+// plain name ("RezPoint Checklist 2" is an older one).
+function checkChecklists() {
+  const list = safe(() => sh("/usr/bin/shortcuts list --show-identifiers"));
+  if (list === null) return;
+  const plain = [];
+  const numbered = [];
+  for (const line of list.split("\n")) {
+    const m = /^RezPoint Checklist([ -]\(?\d+\)?)? \(([0-9A-F-]{36})\)$/i.exec(line);
+    if (m) (m[1] ? numbered : plain).push(m[2]);
+  }
+  const ids = plain.concat(numbered);
+  const added = ids.find((x) => !known.seen.includes(x));
+  const id = added || ids.find((x) => x === known.ready) || ids[0] || null;
+  if (id === checklists.id) return;
+  Object.assign(checklists, { id, copies: ids, tries: 0 });
+  setChecklists(!id ? "missing" : added ? "asking" : id === known.ready ? "ready" : "blocked");
+}
+
+// Runs the shortcut on one note: adds Markdown to the end of it, or without any,
+// returns the note as Markdown.
+function runChecklistShortcut(n, markdown, seconds) {
+  if (checklists.state === "unsupported") fail("Notes on this Mac can't make them until macOS is updated.");
+  if (!checklists.id) fail('the "RezPoint Checklist" shortcut isn\'t on this Mac. It can be added from Setup on the RezPoint dashboard.');
+  const created = n.creationDate().getTime();
+  const at = (ms) => new Date(created + ms).toISOString().replace(/\.\d+/, "");
+  const request = { title: n.name(), after: at(-2000), before: at(2000), markdown: markdown || undefined };
+  const cmd =
+    "umask 077; rm -f " + shq(CHECKLIST_OUT) +
+    "; /usr/bin/shortcuts run " + shq(checklists.id) + " --input-path " + shq(CHECKLIST_IN) + " --output-path " + shq(CHECKLIST_OUT) + " & run=$!" +
+    "; (sleep " + seconds + "; kill $run) >/dev/null 2>&1 & timer=$!" +
+    "; wait $run; code=$?; kill $timer 2>/dev/null; if [ $code = 143 ]; then echo TIMED_OUT; else exit $code; fi";
+  const before = n.plaintext();
+  let out = null;
+  try {
+    writePrivate(CHECKLIST_IN, JSON.stringify(request));
+    // A note that was only just created can take a moment to show up in Shortcuts.
+    for (let tries = 0; tries < 5 && (out === null || out === "NOT_FOUND 0"); tries++) {
+      if (tries) delay(1);
+      if (/TIMED_OUT/.test(sh(cmd))) {
+        // On a busy Mac, the text can be in the note well before the run is over.
+        delay(1);
+        if (!markdown || n.plaintext() === before) throw Object.assign(new Error(TOO_SLOW), { slow: true });
+        out = "OK";
+      } else {
+        out = (readFile(CHECKLIST_OUT) || "").trim();
+      }
+    }
+    if (!/^(OK|NOT_FOUND)\b/.test(out)) fail("the RezPoint Checklist shortcut gave no answer.");
+    setChecklists("ready");
+  } catch (e) {
+    // While setup is still asking, it decides.
+    if (markdown && checklists.state !== "asking") setChecklists("blocked", e.message);
+    throw e;
+  } finally {
+    sh("rm -f " + shq(CHECKLIST_IN) + " " + shq(CHECKLIST_OUT));
+  }
+  if (out.startsWith("NOT_FOUND")) fail("Shortcuts couldn't tell which note it is.");
+  return out.slice(3);
+}
+
+// Fills a note that only has its title. If that can't be a checklist, the user
+// still gets their list, as bullets, and hears why.
+function fillWithChecklist(n, title, body) {
+  try {
+    runChecklistShortcut(n, textToMarkdown(body), 25);
+    return {};
+  } catch (e) {
+    n.body = noteHtml(title, body);
+    return { message: "Added as a bulleted list, not a checklist, because " + e.message };
+  }
+}
+
+// macOS asks two questions the first time: looking notes up, and adding to one.
+// Doing both on a throwaway note gets them answered now, not in the middle of a
+// request. The site calls a Mac offline after two minutes, so stop before that and
+// ask again after the next claim, up to three times.
+function setUpChecklists() {
+  let n = null;
+  checklists.tries++;
+  try {
+    n = newNote(defaultFolder(), "RezPoint setup check (safe to delete)");
+    runChecklistShortcut(n, "- [ ] Checklists work", 80);
+    if (!hasChecklist(runChecklistShortcut(n, null, 20))) fail("Notes didn't make a checklist.");
+  } catch (e) {
+    setChecklists(e.slow && checklists.tries < 3 ? "asking" : "blocked", e.message);
+  }
+  if (n) safe(() => Notes.delete(n));
+}
+
+// In a note's HTML, checklists look the same as bulleted lists.
+function hasList(n) {
+  return /<ul/i.test(n.body());
+}
+
+function newNote(folder, title, body) {
+  const n = Notes.Note({ body: noteHtml(title, body || "") });
+  folder.notes.push(n);
+  return n;
 }
 
 const noteActions = {
@@ -803,31 +962,53 @@ const noteActions = {
     const n = findNote(p.id);
     const s = noteSummary(n, false);
     if (s.locked) return Object.assign(s, { body: null, message: "This note is locked with a password." });
-    return Object.assign(s, {
+    Object.assign(s, {
       created: iso(safe(() => n.creationDate())),
       body: safe(() => n.plaintext(), ""),
       attachments: safe(() => n.attachments.length, 0),
     });
+    // The plain text doesn't say which lines are checklist items, or which are ticked.
+    if (checklists.state === "ready" && hasList(n)) {
+      const lines = safe(() => runChecklistShortcut(n, null, 10), "").split("\n").filter((line) => CHECK_ITEM.test(line));
+      if (lines.length) s.checklist = lines.map((line) => line.trim());
+    }
+    return s;
   },
 
   create_note(p) {
     const folder = p.folder ? findFolder(p.folder) : defaultFolder();
-    const n = Notes.Note({ body: noteHtml(p.title, p.body || "") });
-    folder.notes.push(n);
-    return { created: noteSummary(n, true) };
+    const checklist = hasChecklist(p.body);
+    const n = newNote(folder, p.title, checklist ? "" : p.body);
+    const extra = checklist ? fillWithChecklist(n, p.title, p.body) : {};
+    return Object.assign({ created: noteSummary(n, true) }, extra);
   },
 
   update_note(p) {
     const n = findNote(p.id);
     if (safe(() => n.passwordProtected(), false)) fail("This note is locked with a password.");
+    let extra = {};
     if (p.body !== undefined) {
-      n.body = noteHtml(p.title !== undefined ? p.title : n.name(), p.body);
+      const title = p.title !== undefined ? p.title : n.name();
+      const checklist = hasChecklist(p.body);
+      n.body = noteHtml(title, checklist ? "" : p.body);
+      if (checklist) extra = fillWithChecklist(n, title, p.body);
     } else if (p.title !== undefined) {
       n.name = p.title;
     }
-    if (p.append) n.body = n.body() + textToHtml(p.append);
+    if (p.append) {
+      // A list may be a checklist, which writing the body back would turn into bullets.
+      if (hasChecklist(p.append) || (checklists.id && hasList(n))) {
+        try {
+          runChecklistShortcut(n, textToMarkdown(p.append), 25);
+        } catch (e) {
+          fail("Nothing was added to the note, because " + e.message);
+        }
+      } else {
+        n.body = n.body() + textToHtml(p.append);
+      }
+    }
     if (p.folder !== undefined) Notes.move(n, { to: findFolder(p.folder) });
-    return { updated: noteSummary(n, true) };
+    return Object.assign({ updated: noteSummary(n, true) }, extra);
   },
 
   delete_note(p) {
@@ -896,8 +1077,12 @@ function main() {
   log("RezPointMCP agent " + AGENT_VERSION + " starting");
   warmUp();
 
+  known = safe(() => JSON.parse(readFile(CHECKLIST_KNOWN))) || known;
+  if (!safe(() => sh("/usr/bin/grep -c interpretAsMarkdown " + shq(NOTES_ACTIONS)))) setChecklists("unsupported");
+
   let info = agentInfo();
   let infoAt = Date.now();
+  let checkedAt = 0;
   let backoff = pollSeconds;
 
   for (;;) {
@@ -905,10 +1090,16 @@ function main() {
       info = agentInfo();
       infoAt = Date.now();
     }
+    // Look often until checklists work, so setup continues soon after the shortcut is added.
+    if (checklists.state !== "unsupported" && Date.now() - checkedAt > (checklists.state === "ready" ? 10 * 60e3 : 10e3)) {
+      checkChecklists();
+      checkedAt = Date.now();
+    }
 
     let commands = [];
     try {
-      commands = api(cfg, "claim", { agent_info: info, limit: 5 }) || [];
+      const agent_info = Object.assign({}, info, { checklists: checklists.state, checklists_error: checklists.error });
+      commands = api(cfg, "claim", { agent_info, limit: 5 }) || [];
       backoff = pollSeconds;
     } catch (e) {
       log("poll failed:", e.message);
@@ -934,6 +1125,7 @@ function main() {
       }
     }
 
-    if (!commands.length) delay(backoff);
+    if (checklists.state === "asking") setUpChecklists(); // the claim above told the site
+    else if (!commands.length) delay(backoff);
   }
 }
