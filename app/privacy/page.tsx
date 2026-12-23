@@ -12,6 +12,7 @@ const mail = <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>;
 
 const RETENTION: [string, string][] = [
   ["Account, settings and Apple connection", "Until you disconnect them or delete your account"],
+  ["Mac helper details", "Replaced at each check-in, and kept until you delete your account"],
   ["Change record (Activity, including copies kept for undo)", "30 days"],
   ["Mac helper changes and their results", "7 days after they finish. Waiting changes expire after 24 hours on Free; on Pro they wait until your Mac is back"],
   ["Mac helper lookups and their results", "1 day after they finish"],
@@ -48,7 +49,7 @@ const sections: PolicySection[] = [
         </li>
         <li>
           <strong>Mac helper (optional):</strong> your Mac&rsquo;s computer name, macOS version, helper version, time
-          zone, whether checklists are set up and when it last checked in.
+          zone, whether checklists are set up (and the error message if that failed) and when it last checked in.
         </li>
         <li>
           <strong>Settings:</strong> your time zone, your plan and the dashboard page you open by default.
@@ -228,6 +229,7 @@ const sections: PolicySection[] = [
         <li>
           <strong>Disconnect:</strong> disconnect iCloud and connected apps on your <Link href="/dashboard">dashboard</Link>,
           cancel waiting changes in the Queue tab, and remove the Mac helper with the uninstall command shown there.
+          That doesn&rsquo;t remove the RezPoint Checklist shortcut, so if you added it, delete it in the Shortcuts app.
           You can also revoke the app-specific password at account.apple.com.
         </li>
         <li>

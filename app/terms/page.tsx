@@ -17,8 +17,8 @@ const sections: PolicySection[] = [
     body: (
       <p>
         RezPoint MCP is provided by {OPERATOR}, based in {JURISDICTION} (&ldquo;RezPoint&rdquo;, &ldquo;we&rdquo;,
-        &ldquo;us&rdquo;). These terms cover your use of RezPoint MCP at mcp.rezpoint.xyz and its Mac helper. By
-        creating an account, you agree to them.
+        &ldquo;us&rdquo;). These terms cover your use of RezPoint MCP at mcp.rezpoint.xyz, its Mac helper and the
+        RezPoint Checklist shortcut. By creating an account, you agree to them.
       </p>
     ),
   },
@@ -62,12 +62,18 @@ const sections: PolicySection[] = [
     id: "actions",
     title: "Changes made on your behalf",
     body: (
-      <p>
-        RezPoint MCP carries out the actions Claude requests, such as creating, changing or deleting events, contacts,
-        reminders and notes, and sending invitations from your Apple ID. Review what Claude proposes, especially
-        deletions and invitations. We aren&rsquo;t responsible for changes made at your or Claude&rsquo;s request, or
-        for queued changes that expire before your Mac comes online.
-      </p>
+      <>
+        <p>
+          RezPoint MCP carries out the actions Claude requests, such as creating, changing or deleting events, contacts,
+          reminders and notes, and sending invitations from your Apple ID. Review what Claude proposes, especially
+          deletions and invitations. We aren&rsquo;t responsible for changes made at your or Claude&rsquo;s request, or
+          for queued changes that expire before your Mac comes online.
+        </p>
+        <p>
+          To set up checklists and rename some notes, the Mac helper briefly adds a note of its own, such as a copy of
+          the note it&rsquo;s renaming, and then deletes it. Deleted notes stay in Recently Deleted for a while.
+        </p>
+      </>
     ),
   },
   {
