@@ -970,7 +970,7 @@ const noteActions = {
     // The plain text doesn't say which lines are checklist items, or which are ticked.
     if (checklists.state === "ready" && hasList(n)) {
       const lines = safe(() => runChecklistShortcut(n, null, 10), "").split("\n").filter((line) => CHECK_ITEM.test(line));
-      if (lines.length) s.checklist = lines.map((line) => line.trim());
+      if (lines.length) s.checklist = lines.map((line) => line.trimEnd());
     }
     return s;
   },
@@ -1091,7 +1091,7 @@ function main() {
       infoAt = Date.now();
     }
     // Look often until checklists work, so setup continues soon after the shortcut is added.
-    if (checklists.state !== "unsupported" && Date.now() - checkedAt > (checklists.state === "ready" ? 10 * 60e3 : 10e3)) {
+    if (checklists.state !== "unsupported" && Date.now() - checkedAt > (checklists.state === "ready" ? 60e3 : 10e3)) {
       checkChecklists();
       checkedAt = Date.now();
     }

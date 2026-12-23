@@ -163,8 +163,8 @@ function build() {
     WFWorkflowClientVersion: "4018.0.4",
     WFWorkflowMinimumClientVersion: 900,
     WFWorkflowMinimumClientVersionString: "900",
-    // A robot on pink. Shortcuts can't use a picture, so this is the closest to RezPoint's icon.
-    WFWorkflowIcon: { WFWorkflowIconStartColor: 3980825855, WFWorkflowIconGlyphNumber: 61566 },
+    // The checklist symbol on dark mode's gray. A shortcut can't have a picture as its icon.
+    WFWorkflowIcon: { WFWorkflowIconStartColor: 0x2c2c2eff, WFWorkflowIconGlyphNumber: 61587 },
     WFWorkflowTypes: [],
     WFQuickActionSurfaces: [],
     WFWorkflowInputContentItemClasses: ["WFGenericFileContentItem", "WFStringContentItem"],
