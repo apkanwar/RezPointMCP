@@ -12,6 +12,11 @@ export default function ChecklistStep({
 }) {
   const state = macInstalled ? info?.checklists : undefined;
   const ready = state === "ready";
+  const download = (
+    <a className="btn btn-small" href="/agent/RezPoint%20Checklist.shortcut" download>
+      Download shortcut
+    </a>
+  );
 
   return (
     <li className={ready ? "step done" : "step"}>
@@ -62,10 +67,7 @@ export default function ChecklistStep({
             <ol className="substeps">
               <li>
                 On your Mac, download the shortcut:
-                <br />
-                <a className="btn btn-small" href="/agent/RezPoint%20Checklist.shortcut" download style={{ marginTop: 8 }}>
-                  Download shortcut
-                </a>
+                <div style={{ marginTop: 8 }}>{download}</div>
               </li>
               <li>
                 Open the downloaded file and click <strong>Add Shortcut</strong>.
@@ -82,6 +84,8 @@ export default function ChecklistStep({
             </p>
           </>
         )}
+        {/* Still here once it's added, for anyone who needs the file again. */}
+        {(state === "asking" || ready) && <p>{download}</p>}
       </div>
     </li>
   );
