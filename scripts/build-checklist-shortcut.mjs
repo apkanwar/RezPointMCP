@@ -1,7 +1,6 @@
 // Builds "RezPoint Checklist", the shortcut the Mac helper runs to make real
-// checklists in Apple Notes, and to rename notes that have more than text in them.
-// AppleScript can't make checklists, and loses the ones a note has when it changes the
-// text. Notes' own Shortcuts actions can do both.
+// checklists in Apple Notes. AppleScript can't make them; Notes' own Shortcuts
+// actions can.
 //
 //   node scripts/build-checklist-shortcut.mjs          print the shortcut as JSON
 //   node scripts/build-checklist-shortcut.mjs --sign   sign it and write public/agent/RezPoint Checklist.shortcut
@@ -9,16 +8,15 @@
 // Signing needs a Mac signed in to iCloud. Apple's certificate in the signed file
 // lasts about a year, so sign it again before it runs out (see the README).
 //
-// The helper passes a JSON file, { title, after, before, markdown, rename }, and reads the
-// text that comes back. Shortcuts can't look a note up by its AppleScript id, so it's found
-// by title and creation time (after/before, UTC):
+// The helper passes a JSON file, { title, after, before, markdown }, and reads the text
+// that comes back. Shortcuts can't look a note up by its AppleScript id, so it's found by
+// title and creation time (after/before, UTC):
 //   OK                 markdown was added to the end of the note
-//   RENAMED            rename is the note's title now (macOS 27 or later)
-//   OK, then Markdown  neither was given, so this is what the note says now
+//   OK, then Markdown  no markdown was given, so this is what the note says now
 //   NOT_FOUND 2        how many notes were found, when it isn't exactly one with that title
 //
-// macOS asks for permission once per action (looking notes up, adding to one, renaming
-// one), so each appears only once here. The helper triggers the questions during setup.
+// macOS asks for permission once per action (looking notes up, adding to one), so
+// each appears only once here. The helper triggers both questions during setup.
 
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -115,7 +113,6 @@ function build() {
   const date = (key) => add("is.workflow.actions.detect.date", { WFInput: ref(value(key)) }, "Dates");
   const title = value("title");
   const markdown = value("markdown");
-  const rename = value("rename");
   const after = date("after");
   const before = date("before");
 
@@ -157,14 +154,6 @@ function build() {
           interpretAsMarkdown: true,
         });
         stopWith("OK");
-      });
-      when(ref(rename), HAS_A_VALUE, {}, () => {
-        // The note's title is its first line. This changes that line and nothing else.
-        addNotes("com.apple.Notes.UpdateNoteIntent", "UpdateNoteIntent", {
-          target: ref(note),
-          name: text(ref(rename)),
-        });
-        stopWith("RENAMED");
       });
       stopWith("OK\n", ref(note, property("Markdown Body")));
     });

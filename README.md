@@ -107,7 +107,7 @@ from public.users u where u.id = a.user_id and lower(u.email) = lower('person@ex
 | Calendar | `calendar_list_calendars`, `calendar_list_events`, `calendar_create_event`, `calendar_update_event` (both take `attendees`: emails or contact names, iCloud sends the invitations; and `repeat`, e.g. weekly on Mon/Wed until a date), `calendar_delete_event`, `calendar_find_free_time` |
 | Contacts (iCloud) | `contacts_search`, `contacts_create`, `contacts_update` |
 | Reminders | `reminders_list_lists`, `reminders_list`, `reminders_create`, `reminders_update` (including complete or move; both take `repeat`, which needs a due date and Mac helper 0.3.0+), `reminders_delete` |
-| Notes | `notes_list_folders`, `notes_search`, `notes_get`, `notes_create`, `notes_update` (replace, append or move), `notes_delete`. Lines starting with `- [ ] ` or `- [x] ` become a checklist (see [Checklists in Notes](#checklists-in-notes)) |
+| Notes | `notes_list_folders`, `notes_search`, `notes_get`, `notes_create`, `notes_update` (rename, replace, append or move), `notes_delete`. Lines starting with `- [ ] ` or `- [x] ` become a checklist (see [Checklists in Notes](#checklists-in-notes)) |
 
 ## Setup (for users)
 
@@ -125,10 +125,11 @@ For MCP clients without OAuth, the dashboard's *Advanced* section creates a priv
 
 ## Checklists in Notes
 
-AppleScript can't make checklists, and when it changes a note, the checklists in it become bullets. Notes' own Shortcuts actions can make them, so the Mac helper (0.6.0+) uses a shortcut called **RezPoint Checklist** to add `- [ ] ` lines, to add text to notes that contain a list, and to read which items are ticked.
+AppleScript can't make checklists, and when it changes a note, the checklists in it become bullets. Notes' own Shortcuts actions can make them, so the Mac helper (0.6.0+) uses a shortcut called **RezPoint Checklist** to add `- [ ] ` lines, to add text to notes that contain a list, to rename those notes, and to read which items are ticked.
 
 - **Setup:** the dashboard offers `public/agent/RezPoint Checklist.shortcut` for download. Once the user has added it, the helper notices within seconds and tries it on a throwaway note, and macOS asks the user to allow looking notes up and adding to them. The helper reports how far that got to the dashboard (`checklists` in `agent_info`).
-- **Without the shortcut:** new checklists are added as bullets, and adding `- [ ] ` lines to an existing note is refused. The tool result says why.
+- **Without the shortcut:** new checklists are added as bullets, and adding `- [ ] ` lines to an existing note or renaming a note that contains a list is refused. The tool result says why.
+- **Renaming (helper 0.6.1+):** a note's title is its first line, so that line has to change, and AppleScript can only write a whole note at once. For a note with a list, the helper first makes a copy with the new title and its checklists made again by the shortcut. It changes the note itself only if the copy came out the same, ticks included, and then deletes the copy, which stays in Recently Deleted for a while.
 - **Finding the note:** Shortcuts can't use AppleScript's note ids, so the shortcut looks for the title and creation time. It does nothing unless exactly one note matches.
 - **Changing the shortcut:** edit `scripts/build-checklist-shortcut.mjs`, then run it with `--sign` on a Mac signed in to iCloud. People who already added it keep the old version until they add the new one, so the helper has to work with both.
 - **Renewing the signature:** Apple's certificate in the signed file runs out on January 20, 2028. Sign the file again before then (each signature lasts about a year), or new users may not be able to add it.
@@ -185,6 +186,7 @@ URL-based client IDs (Client ID Metadata Documents) are also supported. Access t
 - Reminders and Notes need a Mac that is on and signed in to the user's iCloud.
 - Replacing a note's body rewrites it as simple formatting (headings, bullets, paragraphs). Use `append` to keep rich content and attachments. Locked notes can't be read or edited.
 - Without the RezPoint Checklist shortcut, adding text to a note turns the checklists in it into bullets.
+- Notes with a table or attachments can't be renamed, because writing them again would lose those. Change the first line in Notes instead.
 
 ## Development
 
