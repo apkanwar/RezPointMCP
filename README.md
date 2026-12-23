@@ -176,7 +176,7 @@ URL-based client IDs (Client ID Metadata Documents) are also supported. Access t
 ## Data retention and deletion
 
 - **Daily cleanup:** `private.daily_cleanup()` runs every day at 04:23 UTC through `pg_cron` (migration `20261202000000_retention_cleanup.sql`). It deletes activity after 30 days, finished commands after 7 days (lookups after 1 day), commands stuck in `claimed` after 7 days, revoked or expired OAuth tokens 30 days later, expired authorization codes, IP rate-limit rows after 1 day, monthly usage counts after 12 months and Stripe event ids after 90 days. Pending changes on Pro wait for the Mac, as the plan promises.
-- **Account deletion:** *Settings → Delete account* in the account menu calls `POST /api/account/delete`, which runs `account_delete` (the user row cascades to the account, commands, OAuth codes and tokens, activity and usage) and then deletes the Clerk user. An active Pro subscription has to be cancelled in the billing portal first. Turn off Clerk's own *Delete account* option in the Clerk dashboard so deletions always go through this route.
+- **Account deletion:** *Settings → Delete account* in the account menu calls `POST /api/account/delete`, which runs `account_delete` (the user row cascades to the account, commands, OAuth codes and tokens, activity and usage) and then deletes the Clerk user. The Mac helper's details (`agent_info`) are part of the account row, so they're kept until then. An active Pro subscription has to be cancelled in the billing portal first. Turn off Clerk's own *Delete account* option in the Clerk dashboard so deletions always go through this route.
 - The privacy policy (`app/privacy/page.tsx`) lists the same periods. Change both together.
 
 ## Limitations
