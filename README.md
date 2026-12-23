@@ -131,7 +131,7 @@ AppleScript can't make checklists, and when it changes a note, the checklists in
 - **Without the shortcut:** new checklists are added as bullets, and adding `- [ ] ` lines to an existing note is refused. The tool result says why.
 - **Finding the note:** Shortcuts can't use AppleScript's note ids, so the shortcut looks for the title and creation time. It does nothing unless exactly one note matches.
 - **Changing the shortcut:** edit `scripts/build-checklist-shortcut.mjs`, then run it with `--sign` on a Mac signed in to iCloud. People who already added it keep the old version until they add the new one, so the helper has to work with both.
-- **Renewing the signature:** Apple's certificate in the signed file runs out after about a year. Sign the file again before then, or new users may not be able to add it.
+- **Renewing the signature:** Apple's certificate in the signed file runs out on January 20, 2028. Sign the file again before then (each signature lasts about a year), or new users may not be able to add it.
 
 ## Authentication
 
