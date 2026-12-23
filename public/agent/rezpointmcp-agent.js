@@ -747,14 +747,16 @@ function textToHtml(text) {
   return out.join("");
 }
 
-// That text as Markdown for the checklist shortcut. Anything else that Markdown
-// would treat as formatting is escaped, so it shows up as written. Web addresses
-// aren't: Notes makes them links as they are, backslashes included.
+// Text with everything escaped that Markdown would treat as formatting, so it shows up as
+// written. Web addresses aren't: Notes makes them links as they are, backslashes included.
+function escapeMarkdown(s) {
+  return s.trim()
+    .replace(/((?:https?:\/\/|www\.)[^\s<>]+)|[\\`*_[\]<>&#~|]/g, (m, link) => link || "\\" + m)
+    .replace(/^([-+=]|\d+(?=[.)]))/, (m) => (/\d/.test(m) ? m + "\\" : "\\" + m));
+}
+
+// That text as Markdown for the checklist shortcut.
 function textToMarkdown(text) {
-  const escape = (s) =>
-    s.trim()
-      .replace(/((?:https?:\/\/|www\.)[^\s<>]+)|[\\`*_[\]<>&#~|]/g, (m, link) => link || "\\" + m)
-      .replace(/^([-+=]|\d+(?=[.)]))/, (m) => (/\d/.test(m) ? m + "\\" : "\\" + m));
   const out = [];
   let inList = false;
   for (const raw of String(text).split(/\r?\n/)) {
@@ -764,11 +766,11 @@ function textToMarkdown(text) {
     if (bullet) {
       const indent = inList ? /^\s*/.exec(raw)[0].replace(/\t/g, "    ") : "";
       const box = item ? (/x/i.test(item[1]) ? "[x] " : "[ ] ") : "";
-      out.push(indent + "- " + box + escape(item ? item[2] : bullet[1]));
+      out.push(indent + "- " + box + escapeMarkdown(item ? item[2] : bullet[1]));
     } else {
       // Without a blank line, text right after a list would join its last item.
       if (inList && !heading && raw.trim()) out.push("");
-      out.push(heading ? "## " + escape(heading[1]) : escape(raw));
+      out.push(heading ? "## " + escapeMarkdown(heading[1]) : escapeMarkdown(raw));
     }
     inList = !!bullet;
   }
@@ -929,23 +931,35 @@ function newNote(folder, title, body) {
 // Renaming --------------------------------------------------------------------
 // A note's title is its first line. Setting n.name leaves that line as it was, and the
 // next time the note is edited, Notes goes back to the title it finds there. So the line
-// itself has to change, and AppleScript can only do that by writing the whole note again.
-// Text comes through that, but a checklist has to be made again by the shortcut. A table
-// or an attachment would be lost, so a note that has one is left alone.
+// itself has to change, which is only possible by writing the whole note again. There are
+// two ways to do that, and neither keeps everything:
+//   HTML      turns checklists into bullets, and headings into bold text
+//   Markdown  goes through the checklist shortcut, and knows no colors or underlining
+// Unless a note is just text, it's tried on a copy which of them keeps the note the same.
+// A table or an attachment would be lost either way, so a note with one is left alone.
 
 const HTML_TAG = /(<(?:"[^"]*"|'[^']*'|[^'">])*>)/;
-// The only tags in the HTML of a note that has nothing but text and lists.
+// The only tags in the HTML of a note without tables and attachments.
 const TEXT_TAG = /^<\/?(div|p|br|h[1-6]|b|strong|i|em|u|s|strike|span|font|tt|a|ul|ol|li)\b/i;
-const LINE_END = /^<(br|\/?(div|p|h[1-6]|ul|ol|li))\b/i;
-const LIST_ROW = /^\s*([-*+]|\d+[.)])\s/;
+const LINE_TAG = /^<\/?(div|p|h[1-6]|ul|ol|li)\b/i;
+const LIST_ITEM = /^\s*([-*+]|\d+[.)])\s/;
 
 // \uFFFC is where an attachment sits in the text.
-function hasText(line) {
-  return /[^\s\uFFFC]/.test(line);
+function hasText(text) {
+  return /[^\s\uFFFC]/.test(text.replace(/&nbsp;?/g, " "));
 }
 
 function firstLine(n) {
   return (String(n.plaintext() || "").split(/[\n\u2028]/).find(hasText) || "").trim();
+}
+
+// A note's HTML, to write it back. Notes on macOS 27 leaves out the semicolon of "&lt;",
+// and a real one after it would get lost.
+function noteBody(n) {
+  const parts = n.body().split(HTML_TAG);
+  const semicolons = (text) => text.split(";").length;
+  if (semicolons(parts.filter((part) => part[0] !== "<").join("")) !== semicolons(n.plaintext())) return parts.join("");
+  return parts.map((part) => (part[0] === "<" ? part : part.replace(/&(amp|lt|gt|quot|nbsp)/g, "&$1;"))).join("");
 }
 
 // The HTML with another text in its first line, which keeps its style.
@@ -953,92 +967,128 @@ function withFirstLine(html, title) {
   let where = "above";
   const parts = html.split(HTML_TAG).map((part) => {
     if (part[0] === "<") {
-      if (where === "in" && LINE_END.test(part)) where = "below";
+      if (where === "in" && (LINE_TAG.test(part) || /^<br/i.test(part))) where = "below";
       return part;
     }
     if (where === "in") return "";
-    if (where === "below" || !hasText(part.replace(/&nbsp;/g, ""))) return part;
+    if (where === "below" || !hasText(part)) return part;
     where = "in";
     return escapeHtml(title);
   });
   return where === "above" ? noteHtml(title) + html : parts.join("");
 }
 
-// The HTML up to the end of its first line.
+// The HTML up to the end of its first line, or null if that's an item in a list.
 function upToFirstLine(html) {
   let out = "";
   let depth = 0;
   let found = false;
   for (const part of html.split(HTML_TAG)) {
     out += part;
-    if (part[0] !== "<") found = found || hasText(part.replace(/&nbsp;/g, ""));
-    else if (/^<[uo]l\b/i.test(part)) fail("that line is part of the list.");
-    else if (!/^<br\b/i.test(part)) depth += part[1] === "/" ? -1 : 1;
+    if (part[0] !== "<") found = found || hasText(part);
+    else if (/^<[uo]l\b/i.test(part)) return null;
+    else if (!/^<br/i.test(part)) depth += part[1] === "/" ? -1 : 1;
     if (found && !depth) break;
   }
   return out;
 }
 
-// A note's lines below the first one, as Markdown, which has the ticks. The shortcut leaves
-// out the title and doesn't say which lines are empty. The plain text does.
-function linesBelow(n, markdown) {
-  const lines = n.plaintext().trimEnd().split("\n");
-  lines.splice(0, lines.findIndex(hasText) + 1);
-  const rows = markdown.split("\n").map((row) => row.trimEnd()).filter((row) => row);
-  rows.splice(0, rows.length - lines.filter((line) => line.trim()).length);
-  return lines.map((line) => (line.trim() ? rows.shift() || "" : ""));
+// Each line below the first one with the tags it's in, to compare. Notes writes some things
+// in more than one way: the system font, and breaks and spaces at the end of a line.
+function htmlLines(html) {
+  const lines = [""];
+  const open = [];
+  let tags = "";
+  for (const part of html.split(HTML_TAG)) {
+    if (LINE_TAG.test(part)) {
+      lines.push("");
+      tags = "";
+    }
+    if (part[0] !== "<") {
+      const now = open.filter((tag) => tag !== "<font>").join("");
+      const text = part.replace(/\n/g, "");
+      if (!text) continue;
+      lines[lines.length - 1] += (now === tags ? "" : now) + text;
+      tags = now;
+    } else if (/^<br/i.test(part)) {
+      lines[lines.length - 1] += "\n";
+    } else if (part[1] === "/") {
+      open.pop();
+    } else {
+      open.push(part.replace(/ face="\.[^"]*"/i, ""));
+    }
+  }
+  const all = lines.filter((line) => line).map((line) => line.trimEnd());
+  return all.slice(all.findIndex(hasText) + 1).join("\n").trimEnd().split("\n");
+}
+
+// Each line below the first one as Markdown. What the shortcut returns has the ticks and
+// other formatting, but not the title, some lines twice, and nothing escaped. So the text
+// is taken from the note itself, unless there's formatting in it.
+function markdownLines(n, markdown) {
+  const lines = n.plaintext().trimEnd().split("\n").map((line) => line.trimEnd());
+  const title = lines.splice(0, lines.findIndex(hasText) + 1).pop();
+  const rows = markdown.split("\n").map((row) => row.trimEnd().replace(/\[([^\]]+)\]\(\1\)/g, "$1")).filter((row) => row);
+  const letters = (text) => text.replace(/\]\([^)]*\)/g, "").replace(/[\s\\`*_~=#[\]()<>|-]/g, "");
+  let last = title;
+  return lines.map((line) => {
+    if (!line) return "";
+    while (rows.length > 1 && letters(rows[0]) === letters(last) && !letters(rows[0]).includes(letters(line))) rows.shift();
+    const row = (last = rows.shift() || "");
+    if (row === line) return escapeMarkdown(line);
+    const mark = (/^\s*(?:[-*+]|\d+[.)])\s(?:\[[ xX]\]\s)?|^#+\s/.exec(row) || [""])[0];
+    return row === mark + line ? mark + escapeMarkdown(line) : row;
+  });
 }
 
 // Those lines in as many parts as it takes to add them again as they were: text right
 // after a list would join its last item, unless it's added on its own.
-function inParts(rows) {
+function inParts(lines) {
   const parts = [[]];
-  rows.forEach((row, i) => {
-    const afterList = i > 0 && LIST_ROW.test(rows[i - 1]);
-    if (afterList && row && !LIST_ROW.test(row) && !HEADING.test(row)) parts.push([]);
-    parts[parts.length - 1].push(row);
+  lines.forEach((line, i) => {
+    const afterList = i > 0 && LIST_ITEM.test(lines[i - 1]);
+    if (afterList && line && !LIST_ITEM.test(line) && !HEADING.test(line)) parts.push([]);
+    parts[parts.length - 1].push(line);
   });
   if (parts.length > 8) fail("there are too many lists in it.");
   return parts.map((part) => part.join("\n"));
 }
 
-// A note's HTML, to compare: without the title's text and what Notes writes in more than
-// one way, such as spaces at the end of a line and the name of the system font.
-function htmlRows(html) {
-  return withFirstLine(html, "")
-    .replace(/&nbsp;/g, " ")
-    .replace(/<font face="\.[^"]*">|<\/font>/gi, "")
-    .replace(/<br>(?=<\/div>)/gi, "")
-    .replace(/\s+</g, "<")
-    .replace(/>\s+/g, ">")
-    .replace(/(<div><\/div>)+$/i, "")
-    .split(/(?=<(?:div|ul|ol|li)\b)/i);
-}
-
-// Writes a note with a list again, with another first line. That's tried on a copy first,
-// and the note itself is left alone unless the copy comes out the same. The copy is also
-// the way back if something goes wrong halfway, so it's only deleted when all went well.
-function rewriteWithList(n, title, html) {
+// Writes a note with this HTML, which has the new title, in the way that keeps the rest
+// the same on a copy. The copy is also the way back if it goes wrong halfway, so it's only
+// deleted when all went well.
+function rewriteNote(n, title, html) {
   const modified = n.modificationDate().getTime();
-  const markdown = runChecklistShortcut(n, null, 10);
-  const lines = linesBelow(n, markdown);
-  const parts = hasChecklist(markdown) ? inParts(lines) : [];
-  const top = parts.length ? upToFirstLine(html) : html;
-  const write = (note) => {
-    note.body = top;
-    for (const part of parts) runChecklistShortcut(note, part, 25);
-  };
-  const want = lines.concat(htmlRows(html));
-  const check = (note) => {
-    const got = linesBelow(note, runChecklistShortcut(note, null, 10)).concat(htmlRows(note.body()));
+  // Only the shortcut can tell whether a list is a checklist.
+  const read = /<[uo]l\b/i.test(html) || checklists.state === "ready";
+  const markdown = (note) => (read ? markdownLines(note, runChecklistShortcut(note, null, 10)) : []);
+  const lines = markdown(n);
+  const want = lines.concat(htmlLines(n.body()));
+  const change = (note) => {
+    const got = markdown(note).concat(htmlLines(note.body()));
     const at = want.concat(got).findIndex((_, i) => want[i] !== got[i]);
-    if (at >= 0) fail("“" + (want[at] || "").slice(0, 80) + "” would turn into “" + (got[at] || "").slice(0, 80) + "”.");
+    return at < 0 ? null : "“" + (want[at] || "").slice(0, 80) + "” would turn into “" + (got[at] || "").slice(0, 80) + "”.";
   };
+
+  const ways = [];
+  if (!lines.some((line) => CHECK_ITEM.test(line))) ways.push((note) => (note.body = html));
+  if (read) {
+    ways.push((note) => {
+      note.body = upToFirstLine(html);
+      for (const part of inParts(lines)) runChecklistShortcut(note, part, 25);
+    });
+  }
 
   const copy = newNote(defaultFolder(), title);
+  let write = null;
   try {
-    write(copy);
-    check(copy);
+    let problem = null;
+    write = ways.find((way) => {
+      way(copy);
+      problem = change(copy);
+      return !problem;
+    });
+    if (problem) fail(problem);
     if (n.modificationDate().getTime() !== modified) fail("the note was edited in the meantime.");
   } catch (e) {
     safe(() => Notes.delete(copy));
@@ -1049,13 +1099,9 @@ function rewriteWithList(n, title, html) {
     write(n);
   } catch (e) {
     n.body = html;
-    return { message: "The note was renamed, but its checklist is a bulleted list now, because " + e.message + kept };
+    return { message: "The note was renamed, but lost its checklists and headings, because " + e.message + kept };
   }
-  try {
-    check(n);
-  } catch (e) {
-    return { message: "The note was renamed, but its list may not be the same as before." + kept };
-  }
+  if (safe(() => change(n), "?")) return { message: "The note was renamed, but the rest of it may not be the same as before." + kept };
   safe(() => Notes.delete(copy));
   return {};
 }
@@ -1071,19 +1117,22 @@ function renameNote(n, newTitle) {
     if (name !== title && !(name.endsWith("…") && title.startsWith(name.slice(0, -1)))) n.name = title;
     return {};
   }
-  const html = safe(() => n.attachments.length, 1) ? null : n.body();
+  const html = safe(() => n.attachments.length, 1) ? null : noteBody(n);
   if (html === null || !html.split(HTML_TAG).every((part) => part[0] !== "<" || TEXT_TAG.test(part))) {
     refuse("changing that from outside Notes would damage the table or attachment in the note.");
   }
+  const renamed = withFirstLine(html, title);
+  const top = upToFirstLine(renamed);
+  if (top === null) refuse("that's an item in a list.");
   let extra = {};
-  if (/<[uo]l\b/i.test(html)) {
-    try {
-      extra = rewriteWithList(n, title, withFirstLine(html, title));
-    } catch (e) {
-      refuse("changing that from outside Notes could damage the list in the note, because " + e.message);
-    }
+  if (!renamed.slice(top.length).replace(/<br>(?=<\/div>)|<\/?div>/gi, "").includes("<")) {
+    n.body = renamed; // just text
   } else {
-    n.body = withFirstLine(html, title);
+    try {
+      extra = rewriteNote(n, title, renamed);
+    } catch (e) {
+      refuse("changing that from outside Notes could damage the rest of the note, because " + e.message);
+    }
   }
   if (firstLine(n) !== title) fail("Notes didn't take the new title. The note's first line is \"" + firstLine(n) + "\".");
   return extra;
@@ -1168,7 +1217,7 @@ const noteActions = {
           fail((renamed ? "The note was renamed, but nothing was added to it, because " : "Nothing was added to the note, because ") + e.message);
         }
       } else {
-        n.body = n.body() + textToHtml(p.append);
+        n.body = noteBody(n) + textToHtml(p.append);
       }
     }
     if (p.folder !== undefined) Notes.move(n, { to: findFolder(p.folder) });
