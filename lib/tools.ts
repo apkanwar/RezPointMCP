@@ -100,14 +100,45 @@ const EDIT_HINT =
 
 /** Oldest Mac helper that can set repeats: Calendar since 0.3.0, Reminders since 0.4.0 (RezPoint Helper.app). */
 const REPEAT_AGENT_VERSION: Record<string, number[]> = { calendar: [0, 3, 0], reminders: [0, 4, 0] };
+/** Oldest Mac helper that knows "- [ ] " lines. Older ones would add "[ ]" to the note as text. */
+const CHECKLIST_AGENT_VERSION = [0, 6, 0];
+const CHECK_ITEM = /^\s*[-*]\s+\[[ xX]?\]\s/m;
 
-function agentSupportsRepeat(ctx: ToolContext, app: MacApp) {
-  const need = REPEAT_AGENT_VERSION[app] ?? [0, 4, 0];
+function agentAtLeast(ctx: ToolContext, need: number[]) {
   const v = String(ctx.agent.info?.version ?? "0").split(".").map((n) => Number(n) || 0);
   for (let i = 0; i < 3; i++) {
     if ((v[i] ?? 0) !== need[i]) return (v[i] ?? 0) > need[i];
   }
   return true;
+}
+
+/** What to tell the user if their Mac helper is too old for this change, or null if it's fine. */
+function helperTooOld(ctx: ToolContext, app: string, params: Record<string, unknown>) {
+  const update = `Ask them to update it: on ${ctx.origin}/dashboard, Setup → "Reinstall or move to another Mac", run the new command on their Mac`;
+  if (params.repeat !== undefined && !agentAtLeast(ctx, REPEAT_AGENT_VERSION[app] ?? [0, 4, 0])) {
+    return `The user's Mac helper is too old to set repeating ${app === "reminders" ? "reminders" : "events"}. ${update}, and allow "RezPoint Helper" when macOS asks (including full access to Reminders). Nothing was changed.`;
+  }
+  const hasChecklist = [params.body, params.append].some((t) => typeof t === "string" && CHECK_ITEM.test(t));
+  if (app === "notes" && hasChecklist && !agentAtLeast(ctx, CHECKLIST_AGENT_VERSION)) {
+    return `The user's Mac helper is too old to make checklists. ${update}, then follow "Add checklists to Notes" in Setup. Nothing was changed. A bulleted list ("- ") works without updating.`;
+  }
+  return null;
+}
+
+/** Whether Claude can make checklists in Notes, from what the Mac helper last reported. */
+function checklistStatus(ctx: ToolContext) {
+  if (!ctx.agent.configured) return "need the Mac helper";
+  const step = `the user follows "Add checklists to Notes" in Setup at ${ctx.origin}/dashboard`;
+  switch (ctx.agent.info?.checklists) {
+    case "ready":
+      return "available";
+    case "unsupported":
+      return "need a newer macOS; until then checklists are added as bullets";
+    case undefined:
+      return `need an updated Mac helper; use bullets until ${step}`;
+    default:
+      return `new ones are added as bullets until ${step}`;
+  }
 }
 
 /** Run on the user's Mac via the helper agent. */
@@ -124,12 +155,8 @@ async function onMac(ctx: ToolContext, app: MacApp, action: string, params: Reco
   const online = agentOnline(ctx);
   const read = isRead(app, action);
 
-  if (params.repeat !== undefined && !agentSupportsRepeat(ctx, app)) {
-    return text(
-      `The user's Mac helper is too old to set repeating ${app === "reminders" ? "reminders" : "events"}. Ask them to update it: on ${ctx.origin}/dashboard, Setup → "Reinstall or move to another Mac", run the new command on their Mac, and allow "RezPoint Helper" when macOS asks (including full access to Reminders). Nothing was changed.`,
-      true,
-    );
-  }
+  const tooOld = helperTooOld(ctx, app, params);
+  if (tooOld) return text(tooOld, true);
 
   // A lookup can't be answered while the Mac is away; show what's waiting instead.
   if (read && !online) {
@@ -272,6 +299,7 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
             : "not connected",
         reminders: macApps,
         notes: macApps,
+        note_checklists: checklistStatus(ctx),
         contacts: ctx.icloud ? "available (iCloud)" : "needs iCloud (connect on the dashboard)",
         invitations: ctx.icloud ? "available: add attendees to events" : "need iCloud Calendar",
         time_zone: ctx.timeZone,
@@ -365,6 +393,9 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
       if (!parsed.success) {
         return text(`Those changes aren't valid: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`, true);
       }
+
+      const tooOld = helperTooOld(ctx, current.app, parsed.data as Record<string, unknown>);
+      if (tooOld) return text(tooOld, true);
 
       const updated = await updateQueued(token, queue_id, dropUndefined(parsed.data as Record<string, unknown>));
       if (!updated) return text("The Mac picked this change up just now, so it can no longer be edited. Change the item itself instead.", true);
@@ -729,7 +760,8 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
     "notes_get",
     {
       title: "Read note",
-      description: "Get a note's full text by id.",
+      description:
+        "Get a note's full text by id. If it has a checklist, `checklist` lists the items, with '- [x] ' for the ones that are ticked.",
       inputSchema: schemas.notes.get_note,
       annotations: readOnly,
     },
@@ -741,7 +773,7 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
     {
       title: "Create note",
       description:
-        "Create a note in Apple Notes. The body is plain text; lines starting with '- ' become bullet points and '# ' headings. If the Mac is offline this is queued; edit a queued note with queue_update rather than creating another.",
+        "Create a note in Apple Notes. The body is plain text; lines starting with '- ' become bullet points, '- [ ] ' checklist items the user can tick off ('- [x] ' for ticked) and '# ' headings. Use a checklist when the user wants one; if they just ask for a list, use bullets and offer to make it a checklist. If the Mac is offline this is queued; edit a queued note with queue_update rather than creating another.",
       inputSchema: schemas.notes.create_note,
       annotations: write,
     },
@@ -753,7 +785,7 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
     {
       title: "Update note",
       description:
-        "Update an existing note. Use append to add text to the end (safest); body replaces the entire content. To change a note that is still queued, use queue_update instead.",
+        "Update an existing note. Use append to add text to the end (safest); body replaces the entire content. Both take the same formatting as notes_create: append '- [ ] ' lines to add to a checklist at the end of a note, which keeps its ticks. To change a note that is still queued, use queue_update instead.",
       inputSchema: schemas.notes.update_note,
       annotations: write,
     },

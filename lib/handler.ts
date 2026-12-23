@@ -14,6 +14,7 @@ const INSTRUCTIONS = `Tools for the user's Apple Calendar, Reminders, Notes and 
 - To invite people to an event, pass attendees (emails or contact names) to calendar_create_event/calendar_update_event; use contacts_search when a name is ambiguous. Invitations need iCloud Calendar.
 - Use calendar_find_free_time to suggest times instead of scanning events yourself.
 - For anything that recurs ("every Monday", "on the 1st of each month", "weekdays at 9"), pass repeat to calendar_create_event or reminders_create instead of creating separate items. Repeating reminders need a due date.
+- In Notes, lines starting with "- [ ] " make a real checklist. Use it when the user wants a checklist or something to tick off; use "- " bullets for other lists.
 - activity_recent lists recent changes; undo_change reverses an iCloud Calendar change (Pro).
 - Look up ids with the list/search tools before updating or deleting. Confirm destructive actions with the user.`;
 
@@ -55,7 +56,7 @@ export async function handleMcp(req: Request, token: string | undefined) {
   const ctx = toolContext(row, token, originOf(req));
 
   const handler = createMcpHandler((server) => registerAppleTools(server, ctx), {
-    serverInfo: { name: "rezpointmcp", version: "0.5.0" },
+    serverInfo: { name: "rezpointmcp", version: "0.6.0" },
     instructions: INSTRUCTIONS,
     // The tool list never changes, so there's nothing to notify about. A
     // subscriptions/listen stream would only be held open until Vercel kills the

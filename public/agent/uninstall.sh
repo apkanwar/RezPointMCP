@@ -12,3 +12,4 @@ launchctl bootout "gui/$(id -u)/com.applemcp.agent" 2>/dev/null || true
 rm -f "$HOME/Library/LaunchAgents/com.applemcp.agent.plist"
 rm -rf "$HOME/Library/Application Support/AppleMCP"
 echo "✓ RezPointMCP agent removed."
+echo "If you added checklists, you can also delete RezPoint Checklist in the Shortcuts app."

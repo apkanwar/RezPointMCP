@@ -3,7 +3,7 @@
 // actions can.
 //
 //   node scripts/build-checklist-shortcut.mjs          print the shortcut as JSON
-//   node scripts/build-checklist-shortcut.mjs --sign   sign it and write public/agent/rezpoint-checklist.shortcut
+//   node scripts/build-checklist-shortcut.mjs --sign   sign it and write public/agent/RezPoint Checklist.shortcut
 //
 // Signing needs a Mac signed in to iCloud. Apple's certificate in the signed file
 // lasts about a year, so sign it again before it runs out (see the README).
@@ -24,7 +24,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const OUT = fileURLToPath(new URL("../public/agent/rezpoint-checklist.shortcut", import.meta.url));
+// Shortcuts names an added shortcut after its file, and the helper looks for this name.
+const OUT = fileURLToPath(new URL("../public/agent/RezPoint Checklist.shortcut", import.meta.url));
 
 // Comparison codes used by Shortcuts' If and Find actions.
 const IS = 4;

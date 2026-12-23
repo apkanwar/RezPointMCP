@@ -1,6 +1,6 @@
 import Link from "next/link";
 import PolicyLayout, { type PolicySection } from "@/components/policy-layout";
-import { CONTACT_EMAIL, JURISDICTION, OPERATOR, POLICY_UPDATED } from "@/lib/legal";
+import { CONTACT_EMAIL, JURISDICTION, OPERATOR, TERMS_UPDATED } from "@/lib/legal";
 
 export const metadata = {
   title: "Terms of Service",
@@ -209,7 +209,7 @@ export default function TermsPage() {
   return (
     <PolicyLayout
       title="RezPointMCP Terms of Service"
-      updated={POLICY_UPDATED}
+      updated={TERMS_UPDATED}
       intro={
         <p>
           The rules for using RezPoint MCP, including how the Free and Pro plans, renewals and cancellations work.

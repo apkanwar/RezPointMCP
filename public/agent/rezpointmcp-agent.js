@@ -915,7 +915,7 @@ function setUpChecklists() {
   if (n) safe(() => Notes.delete(n));
 }
 
-// In a note's HTML, checklists look the same as bulleted lists.
+// True for checklists as well as bulleted lists: both are a <ul> in the note's HTML.
 function hasList(n) {
   return /<ul/i.test(n.body());
 }
