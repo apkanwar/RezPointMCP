@@ -712,22 +712,33 @@ function escapeHtml(s) {
   return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-// Minimal plain text -> Notes HTML: "# " headings, "- "/"* " bullets, blank lines.
+// Notes are written as plain text with "# " headings, "- "/"* " bullets and
+// "- [ ] "/"- [x] " checklist items.
+const HEADING = /^#{1,3}\s+(.*)$/;
+const BULLET = /^\s*[-*]\s+(.*)$/;
+const CHECK_ITEM = /^\s*[-*]\s+\[([ xX]?)\]\s+(.*)$/;
+
+function hasChecklist(text) {
+  return String(text || "").split(/\r?\n/).some((line) => CHECK_ITEM.test(line));
+}
+
+// That text as HTML for a note's body. AppleScript can't make checklists, so their items become bullets.
 function textToHtml(text) {
   if (!text) return "";
   const out = [];
   let inList = false;
   for (const raw of String(text).split(/\r?\n/)) {
-    const bullet = /^\s*[-*]\s+(.*)$/.exec(raw);
+    const item = CHECK_ITEM.exec(raw);
+    const bullet = BULLET.exec(raw);
     if (bullet) {
       if (!inList) out.push("<ul>");
       inList = true;
-      out.push("<li>" + escapeHtml(bullet[1]) + "</li>");
+      out.push("<li>" + escapeHtml(item ? item[2] : bullet[1]) + "</li>");
       continue;
     }
     if (inList) out.push("</ul>");
     inList = false;
-    const heading = /^#{1,3}\s+(.*)$/.exec(raw);
+    const heading = HEADING.exec(raw);
     if (heading) out.push("<div><b>" + escapeHtml(heading[1]) + "</b></div>");
     else if (raw.trim() === "") out.push("<div><br></div>");
     else out.push("<div>" + escapeHtml(raw) + "</div>");
