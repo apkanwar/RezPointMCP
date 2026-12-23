@@ -71,7 +71,9 @@ const sections: PolicySection[] = [
         </p>
         <p>
           To set up checklists and rename some notes, the Mac helper briefly adds a note of its own, such as a copy of
-          the note it&rsquo;s renaming, and then deletes it. Deleted notes stay in Recently Deleted for a while.
+          the note it&rsquo;s renaming, and then deletes it. Deleted notes stay in Recently Deleted for a while. If a
+          rename might have changed anything else in the note, the helper keeps the copy instead and tells Claude which
+          folder it&rsquo;s in.
         </p>
       </>
     ),
