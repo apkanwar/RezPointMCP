@@ -56,7 +56,7 @@ export async function handleMcp(req: Request, token: string | undefined) {
   const ctx = toolContext(row, token, originOf(req));
 
   const handler = createMcpHandler((server) => registerAppleTools(server, ctx), {
-    serverInfo: { name: "rezpointmcp", version: "0.6.0" },
+    serverInfo: { name: "rezpointmcp", version: "0.6.1" },
     instructions: INSTRUCTIONS,
     // The tool list never changes, so there's nothing to notify about. A
     // subscriptions/listen stream would only be held open until Vercel kills the

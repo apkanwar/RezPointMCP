@@ -102,6 +102,8 @@ const EDIT_HINT =
 const REPEAT_AGENT_VERSION: Record<string, number[]> = { calendar: [0, 3, 0], reminders: [0, 4, 0] };
 /** Oldest Mac helper that knows "- [ ] " lines. Older ones would add "[ ]" to the note as text. */
 const CHECKLIST_AGENT_VERSION = [0, 6, 0];
+/** Oldest Mac helper whose renamed notes keep their title. Older ones don't change the first line, so the old title comes back. */
+const RENAME_AGENT_VERSION = [0, 6, 1];
 const CHECK_ITEM = /^\s*[-*]\s+\[[ xX]?\]\s/m;
 
 function agentAtLeast(ctx: ToolContext, need: number[]) {
@@ -113,7 +115,7 @@ function agentAtLeast(ctx: ToolContext, need: number[]) {
 }
 
 /** What to tell the user if their Mac helper is too old for this change, or null if it's fine. */
-function helperTooOld(ctx: ToolContext, app: string, params: Record<string, unknown>) {
+function helperTooOld(ctx: ToolContext, app: string, action: string, params: Record<string, unknown>) {
   const update = `Ask them to update it: on ${ctx.origin}/dashboard, Setup → "Reinstall or move to another Mac", run the new command on their Mac`;
   if (params.repeat !== undefined && !agentAtLeast(ctx, REPEAT_AGENT_VERSION[app] ?? [0, 4, 0])) {
     return `The user's Mac helper is too old to set repeating ${app === "reminders" ? "reminders" : "events"}. ${update}, and allow "RezPoint Helper" when macOS asks (including full access to Reminders). Nothing was changed.`;
@@ -121,6 +123,10 @@ function helperTooOld(ctx: ToolContext, app: string, params: Record<string, unkn
   const hasChecklist = [params.body, params.append].some((t) => typeof t === "string" && CHECK_ITEM.test(t));
   if (app === "notes" && hasChecklist && !agentAtLeast(ctx, CHECKLIST_AGENT_VERSION)) {
     return `The user's Mac helper is too old to make checklists. ${update}, then follow "Add checklists to Notes" in Setup. Nothing was changed. A bulleted list ("- ") works without updating.`;
+  }
+  const renames = action === "update_note" && params.title !== undefined && params.body === undefined;
+  if (app === "notes" && renames && !agentAtLeast(ctx, RENAME_AGENT_VERSION)) {
+    return `The user's Mac helper is too old to rename notes: the old title would come back the next time the note is edited. ${update}. Nothing was changed. The user can also change the note's first line in Notes, which is its title.`;
   }
   return null;
 }
@@ -155,7 +161,7 @@ async function onMac(ctx: ToolContext, app: MacApp, action: string, params: Reco
   const online = agentOnline(ctx);
   const read = isRead(app, action);
 
-  const tooOld = helperTooOld(ctx, app, params);
+  const tooOld = helperTooOld(ctx, app, action, params);
   if (tooOld) return text(tooOld, true);
 
   // A lookup can't be answered while the Mac is away; show what's waiting instead.
@@ -394,7 +400,7 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
         return text(`Those changes aren't valid: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`, true);
       }
 
-      const tooOld = helperTooOld(ctx, current.app, parsed.data as Record<string, unknown>);
+      const tooOld = helperTooOld(ctx, current.app, current.action, parsed.data as Record<string, unknown>);
       if (tooOld) return text(tooOld, true);
 
       const updated = await updateQueued(token, queue_id, dropUndefined(parsed.data as Record<string, unknown>));
@@ -785,7 +791,7 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
     {
       title: "Update note",
       description:
-        "Update an existing note. Use append to add text to the end (safest); body replaces the entire content. Both take the same formatting as notes_create: append '- [ ] ' lines to add to a checklist at the end of a note, which keeps its ticks. To change a note that is still queued, use queue_update instead.",
+        "Update an existing note. Use append to add text to the end (safest); body replaces the entire content. title renames the note: a note's title is its first line, so that line is replaced and the rest stays. append and body take the same formatting as notes_create: append '- [ ] ' lines to add to a checklist at the end of a note, which keeps its ticks. To change a note that is still queued, use queue_update instead.",
       inputSchema: schemas.notes.update_note,
       annotations: write,
     },

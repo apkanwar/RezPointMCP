@@ -7,7 +7,7 @@
 
 ObjC.import("Foundation");
 
-const AGENT_VERSION = "0.6.0";
+const AGENT_VERSION = "0.6.1";
 const sys = Application.currentApplication();
 sys.includeStandardAdditions = true;
 
@@ -798,13 +798,16 @@ function noteSummary(n, withSnippet) {
 // Checklists ------------------------------------------------------------------
 // AppleScript can't make checklists, and changing a note's body through it turns
 // the ones it has into bullets. Notes' Shortcuts actions can make them, so they go
-// through "RezPoint Checklist", a shortcut the user adds during setup. See
-// scripts/build-checklist-shortcut.mjs for what it reads and returns.
+// through "RezPoint Checklist", a shortcut the user adds during setup. It also renames
+// notes that have more than text in them. See scripts/build-checklist-shortcut.mjs for
+// what it reads and returns.
 
 const CHECKLIST_IN = DIR + "/.checklist-request.json";
 const CHECKLIST_OUT = DIR + "/.checklist-result";
 const CHECKLIST_KNOWN = DIR + "/checklists.json";
 const TOO_SLOW = 'the "RezPoint Checklist" shortcut took too long. If the Mac asks to allow it, click Always Allow and try again.';
+// The first version of it, from helper 0.6.0, ignores change.rename.
+const OLD_SHORTCUT = 'the "RezPoint Checklist" shortcut on this Mac is an older one that can\'t. Delete it in the Shortcuts app, then add it again from Setup on the RezPoint dashboard.';
 const NOTES_ACTIONS = "/System/Applications/Notes.app/Contents/Resources/Metadata.appintents/extract.actionsdata";
 
 // unsupported: this macOS can't do it. missing: the shortcut hasn't been added.
@@ -844,14 +847,21 @@ function checkChecklists() {
   setChecklists(!id ? "missing" : added ? "asking" : id === known.ready ? "ready" : "blocked");
 }
 
-// Runs the shortcut on one note: adds Markdown to the end of it, or without any,
-// returns the note as Markdown.
-function runChecklistShortcut(n, markdown, seconds) {
-  if (checklists.state === "unsupported") fail("Notes on this Mac can't make them until macOS is updated.");
+// Whether this Mac's Notes has a Shortcuts action, or an option of one.
+function notesCan(name) {
+  return !!safe(() => sh("/usr/bin/grep -c " + shq(name) + " " + shq(NOTES_ACTIONS)));
+}
+
+// Runs the shortcut on one note: adds change.markdown to the end of it, gives it the
+// title change.rename, or without either, returns the note as Markdown.
+function runChecklistShortcut(n, change, seconds) {
+  if (checklists.state === "unsupported" || (change.rename && !notesCan("UpdateNoteIntent"))) {
+    fail("Notes on this Mac can't do that until macOS is updated.");
+  }
   if (!checklists.id) fail('the "RezPoint Checklist" shortcut isn\'t on this Mac. It can be added from Setup on the RezPoint dashboard.');
   const created = n.creationDate().getTime();
   const at = (ms) => new Date(created + ms).toISOString().replace(/\.\d+/, "");
-  const request = { title: n.name(), after: at(-2000), before: at(2000), markdown: markdown || undefined };
+  const request = Object.assign({ title: n.name(), after: at(-2000), before: at(2000) }, change);
   const cmd =
     "umask 077; rm -f " + shq(CHECKLIST_OUT) +
     "; /usr/bin/shortcuts run " + shq(checklists.id) + " --input-path " + shq(CHECKLIST_IN) + " --output-path " + shq(CHECKLIST_OUT) + " & run=$!" +
@@ -867,22 +877,24 @@ function runChecklistShortcut(n, markdown, seconds) {
       if (/TIMED_OUT/.test(sh(cmd))) {
         // On a busy Mac, the text can be in the note well before the run is over.
         delay(1);
-        if (!markdown || n.plaintext() === before) throw Object.assign(new Error(TOO_SLOW), { slow: true });
-        out = "OK";
+        const changing = change.markdown || change.rename;
+        if (!changing || n.plaintext() === before) throw Object.assign(new Error(TOO_SLOW), { slow: true });
+        out = change.rename ? "RENAMED" : "OK";
       } else {
         out = (readFile(CHECKLIST_OUT) || "").trim();
       }
     }
-    if (!/^(OK|NOT_FOUND)\b/.test(out)) fail("the RezPoint Checklist shortcut gave no answer.");
+    if (!/^(OK|RENAMED|NOT_FOUND)\b/.test(out)) fail("the RezPoint Checklist shortcut gave no answer.");
     setChecklists("ready");
   } catch (e) {
     // While setup is still asking, it decides.
-    if (markdown && checklists.state !== "asking") setChecklists("blocked", e.message);
+    if (change.markdown && checklists.state !== "asking") setChecklists("blocked", e.message);
     throw e;
   } finally {
     sh("rm -f " + shq(CHECKLIST_IN) + " " + shq(CHECKLIST_OUT));
   }
   if (out.startsWith("NOT_FOUND")) fail("Shortcuts couldn't tell which note it is.");
+  if (change.rename && out !== "RENAMED") fail(OLD_SHORTCUT);
   return out.slice(3);
 }
 
@@ -890,7 +902,7 @@ function runChecklistShortcut(n, markdown, seconds) {
 // still gets their list, as bullets, and hears why.
 function fillWithChecklist(n, title, body) {
   try {
-    runChecklistShortcut(n, textToMarkdown(body), 25);
+    runChecklistShortcut(n, { markdown: textToMarkdown(body) }, 25);
     return {};
   } catch (e) {
     n.body = noteHtml(title, body);
@@ -898,17 +910,23 @@ function fillWithChecklist(n, title, body) {
   }
 }
 
-// macOS asks two questions the first time: looking notes up, and adding to one.
-// Doing both on a throwaway note gets them answered now, not in the middle of a
-// request. The site calls a Mac offline after two minutes, so stop before that and
-// ask again after the next claim, up to three times.
+// macOS asks a question the first time for each thing the shortcut does: looking notes
+// up, adding to one and renaming one. Doing all three on a throwaway note gets them
+// answered now, not in the middle of a request. The site calls a Mac offline after two
+// minutes, so stop before that and ask again after the next claim, up to three times.
 function setUpChecklists() {
+  const started = Date.now();
   let n = null;
   checklists.tries++;
   try {
     n = newNote(defaultFolder(), "RezPoint setup check (safe to delete)");
-    runChecklistShortcut(n, "- [ ] Checklists work", 80);
-    if (!hasChecklist(runChecklistShortcut(n, null, 20))) fail("Notes didn't make a checklist.");
+    runChecklistShortcut(n, { markdown: "- [ ] Checklists work" }, 80);
+    if (!hasChecklist(runChecklistShortcut(n, {}, 20))) fail("Notes didn't make a checklist.");
+    try {
+      runChecklistShortcut(n, { rename: "RezPoint setup check done (safe to delete)" }, Math.round(110 - (Date.now() - started) / 1000));
+    } catch (e) {
+      log("renaming through the shortcut:", e.message); // checklists work without it
+    }
   } catch (e) {
     setChecklists(e.slow && checklists.tries < 3 ? "asking" : "blocked", e.message);
   }
@@ -924,6 +942,76 @@ function newNote(folder, title, body) {
   const n = Notes.Note({ body: noteHtml(title, body || "") });
   folder.notes.push(n);
   return n;
+}
+
+// Renaming --------------------------------------------------------------------
+// A note's title is its first line. Setting n.name leaves that line as it was, and
+// the next time the note is edited, Notes goes back to the title it finds there. So
+// the line itself has to change.
+
+// All a note's HTML can contain for the note to stay the same when it's written back.
+// Lists are left out because a checklist looks like a bulleted list there, and would
+// become one.
+const HTML_TAG = /(<(?:"[^"]*"|'[^']*'|[^'">])*>)/;
+const PLAIN_TAG = /^<\/?(div|p|br|h[1-6]|b|strong|i|em|u|s|strike|span|font|tt|a)\b/i;
+const LINE_BREAK = /^<(br|\/?(div|p|h[1-6]))\b/i;
+
+function isPlain(html) {
+  return html.split(HTML_TAG).every((part) => part[0] !== "<" || PLAIN_TAG.test(part));
+}
+
+// The HTML with another text in the first line that has any. That line keeps its style.
+function withFirstLine(html, title) {
+  let where = "above";
+  const parts = html.split(HTML_TAG).map((part) => {
+    if (part[0] === "<") {
+      if (where === "in" && LINE_BREAK.test(part)) where = "below";
+      return part;
+    }
+    if (where === "in") return "";
+    if (where === "below" || !part.replace(/&nbsp;|\s/g, "")) return part;
+    where = "in";
+    return escapeHtml(title);
+  });
+  return where === "above" ? noteHtml(title) + html : parts.join("");
+}
+
+// \uFFFC is where an attachment sits in the text.
+function oneLine(text) {
+  return String(text).replace(/[\s\uFFFC]+/g, " ").trim();
+}
+
+function firstLine(n) {
+  return oneLine(String(n.plaintext() || "").split(/[\n\u2028]/).find((line) => oneLine(line)) || "");
+}
+
+function renameNote(n, newTitle) {
+  const title = oneLine(newTitle);
+  if (!title) fail("A note's title can't be empty.");
+  if (firstLine(n) === title) {
+    // Helpers before 0.6.1 only changed the name, so that can still be another one.
+    if (n.name() !== title) n.name = title;
+    return;
+  }
+  const html = safe(() => n.attachments.length, 1) ? null : n.body();
+  if (html !== null && isPlain(html)) {
+    n.body = withFirstLine(html, title);
+  } else {
+    try {
+      runChecklistShortcut(n, { rename: title }, 25);
+    } catch (e) {
+      fail(
+        "The note wasn't renamed. Its title is its first line, and changing that could damage the list, table or " +
+        "attachment in the note. Only a shortcut can do it safely, and " + e.message +
+        " The user can also change the first line in Notes.",
+      );
+    }
+  }
+  // A change made through the shortcut can take a moment to show up here.
+  for (let tries = 0; firstLine(n) !== title; tries++) {
+    if (tries === 5) fail("Notes didn't take the new title. The note's first line is still \"" + firstLine(n) + "\".");
+    delay(1);
+  }
 }
 
 const noteActions = {
@@ -969,7 +1057,7 @@ const noteActions = {
     });
     // The plain text doesn't say which lines are checklist items, or which are ticked.
     if (checklists.state === "ready" && hasList(n)) {
-      const lines = safe(() => runChecklistShortcut(n, null, 10), "").split("\n").filter((line) => CHECK_ITEM.test(line));
+      const lines = safe(() => runChecklistShortcut(n, {}, 10), "").split("\n").filter((line) => CHECK_ITEM.test(line));
       if (lines.length) s.checklist = lines.map((line) => line.trimEnd());
     }
     return s;
@@ -993,15 +1081,16 @@ const noteActions = {
       n.body = noteHtml(title, checklist ? "" : p.body);
       if (checklist) extra = fillWithChecklist(n, title, p.body);
     } else if (p.title !== undefined) {
-      n.name = p.title;
+      renameNote(n, p.title);
     }
     if (p.append) {
       // A list may be a checklist, which writing the body back would turn into bullets.
       if (hasChecklist(p.append) || (checklists.id && hasList(n))) {
         try {
-          runChecklistShortcut(n, textToMarkdown(p.append), 25);
+          runChecklistShortcut(n, { markdown: textToMarkdown(p.append) }, 25);
         } catch (e) {
-          fail("Nothing was added to the note, because " + e.message);
+          const renamed = p.title !== undefined && p.body === undefined;
+          fail((renamed ? "The note was renamed, but nothing was added to it, because " : "Nothing was added to the note, because ") + e.message);
         }
       } else {
         n.body = n.body() + textToHtml(p.append);
@@ -1078,7 +1167,7 @@ function main() {
   warmUp();
 
   known = safe(() => JSON.parse(readFile(CHECKLIST_KNOWN))) || known;
-  if (!safe(() => sh("/usr/bin/grep -c interpretAsMarkdown " + shq(NOTES_ACTIONS)))) setChecklists("unsupported");
+  if (!notesCan("interpretAsMarkdown")) setChecklists("unsupported");
 
   let info = agentInfo();
   let infoAt = Date.now();
