@@ -1,6 +1,6 @@
 import Link from "next/link";
 import PolicyLayout, { type PolicySection } from "@/components/policy-layout";
-import { CONTACT_EMAIL, JURISDICTION, OPERATOR, POLICY_UPDATED } from "@/lib/legal";
+import { CONTACT_EMAIL, JURISDICTION, OPERATOR, PRIVACY_UPDATED } from "@/lib/legal";
 
 export const metadata = {
   title: "Privacy Policy",
@@ -48,7 +48,7 @@ const sections: PolicySection[] = [
         </li>
         <li>
           <strong>Mac helper (optional):</strong> your Mac&rsquo;s computer name, macOS version, helper version, time
-          zone and when it last checked in.
+          zone, whether checklists are set up and when it last checked in.
         </li>
         <li>
           <strong>Settings:</strong> your time zone, your plan and the dashboard page you open by default.
@@ -309,7 +309,7 @@ export default function PrivacyPage() {
   return (
     <PolicyLayout
       title="RezPointMCP Privacy Policy"
-      updated={POLICY_UPDATED}
+      updated={PRIVACY_UPDATED}
       intro={
         <p>
           RezPoint MCP lets Claude read and update your Apple Calendar, Contacts, Reminders and Notes. This policy

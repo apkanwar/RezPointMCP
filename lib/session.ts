@@ -8,7 +8,15 @@ export type Overview = {
   email: string;
   agent_configured: boolean;
   agent_last_seen: string | null;
-  agent_info: { timeZone?: string; computer?: string; macos?: string; version?: string } | null;
+  agent_info: {
+    timeZone?: string;
+    computer?: string;
+    macos?: string;
+    version?: string;
+    /** Checklists in Notes, since helper 0.6.0. What each one means is in public/agent/rezpointmcp-agent.js. */
+    checklists?: "unsupported" | "missing" | "asking" | "blocked" | "ready";
+    checklists_error?: string | null;
+  } | null;
   personal_token_configured: boolean;
   connections: Connection[];
   icloud_apple_id: string | null;

@@ -48,6 +48,15 @@ export default function Faq({ connectorUrl }: { connectorUrl: string }) {
         </p>
       </details>
       <details>
+        <summary>Can Claude make checklists in Notes?</summary>
+        <p>
+          Yes, once you&rsquo;ve followed &ldquo;Add checklists to Notes&rdquo; in Setup. It adds a shortcut called
+          RezPoint Checklist to the Shortcuts app on your Mac, because Apple only lets shortcuts make checklists. Then
+          say &ldquo;make a packing checklist in Notes&rdquo; or &ldquo;add eggs to my grocery checklist&rdquo;. What
+          you&rsquo;ve already ticked off stays ticked.
+        </p>
+      </details>
+      <details>
         <summary>How do I undo something Claude changed?</summary>
         <p>
           The Activity tab lists every change. On Pro you can undo calendar changes there, or just tell Claude
@@ -114,7 +123,7 @@ export default function Faq({ connectorUrl }: { connectorUrl: string }) {
         <summary>How do I uninstall?</summary>
         <p>
           Run this in Terminal on your Mac. It removes the Mac helper and its macOS permissions. Then remove the
-          connector in Claude&rsquo;s settings:
+          connector in Claude&rsquo;s settings and, if you added it, RezPoint Checklist in the Shortcuts app:
         </p>
         <CopyField value={`curl -fsSL ${origin}/agent/uninstall.sh | bash`} />
       </details>

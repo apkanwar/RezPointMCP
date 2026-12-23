@@ -7,6 +7,7 @@ import { apiFetch, clerkSignedOut } from "@/lib/api-fetch";
 import { type DashboardTab, TAB_TITLES } from "@/lib/dashboard-tabs";
 import { openProModal } from "@/lib/pro-modal";
 import ActivityPanel from "./activity";
+import ChecklistStep from "./checklist-step";
 import Faq from "./faq";
 import type { Overview, QueueItem } from "@/lib/session";
 
@@ -163,6 +164,7 @@ export default function Dashboard({
     icloudDone ? "iCloud Calendar connected." : null,
     macDone ? "Mac helper connected." : macInstalled ? "Mac helper offline." : null,
     claudeDone ? "Claude connected." : null,
+    macInstalled && info?.checklists === "ready" ? "Checklists in Notes ready." : null,
   ]
     .filter(Boolean)
     .join(" ");
@@ -332,6 +334,11 @@ export default function Dashboard({
                             the helper, deletes it and its settings, and clears its macOS permissions.
                             <CopyField value={`curl -fsSL ${new URL(connectorUrl).origin}/agent/uninstall.sh | bash`} />
                           </li>
+                          {info?.checklists && (
+                            <li>
+                              If you added checklists, delete <strong>RezPoint Checklist</strong> in the Shortcuts app.
+                            </li>
+                          )}
                           <li>
                             To stop using RezPoint completely, also remove the connector in Claude&rsquo;s{" "}
                             <strong>Settings → Connectors</strong>.
@@ -376,8 +383,10 @@ export default function Dashboard({
                 </div>
               </li>
 
+              <ChecklistStep info={info} macInstalled={macInstalled} macOnline={macDone} />
+
               <li className={appleDone && claudeDone ? "step done" : "step"}>
-                <div className="step-num" aria-hidden>3</div>
+                <div className="step-num" aria-hidden>4</div>
                 <div className="step-body">
                   <h2>Try it</h2>
                   <p>Ask Claude:</p>
@@ -386,6 +395,9 @@ export default function Dashboard({
                     <li>&ldquo;Move my dentist appointment to Thursday at 4pm.&rdquo;</li>
                     {macInstalled && <li>&ldquo;Remind me to call the bank tomorrow at 10am.&rdquo;</li>}
                     {macInstalled && <li>&ldquo;Add a note called Groceries with milk, eggs and coffee.&rdquo;</li>}
+                    {macInstalled && info?.checklists === "ready" && (
+                      <li>&ldquo;Make a packing checklist in Notes for my trip.&rdquo;</li>
+                    )}
                   </ul>
                 </div>
               </li>
