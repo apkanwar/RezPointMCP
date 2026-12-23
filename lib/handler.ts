@@ -1,8 +1,10 @@
+import type { Implementation } from "@modelcontextprotocol/server";
 import { createMcpHandler } from "mcp-handler";
 import { decrypt } from "./crypto";
 import { isAuthError, srpc } from "./db";
 import { CORS_HEADERS, originOf } from "./http";
 import { resourceMetadataUrl } from "./oauth";
+import { SITE_NAME } from "./site";
 import { type ToolContext, registerAppleTools } from "./tools";
 import { isValidTimeZone } from "./tz";
 
@@ -53,10 +55,23 @@ export async function handleMcp(req: Request, token: string | undefined) {
     throw err;
   }
   if (!row) return unauthorized(req, "invalid_token", "Token is invalid or expired");
-  const ctx = toolContext(row, token, originOf(req));
+  const origin = originOf(req);
+  const ctx = toolContext(row, token, origin);
 
+  // The icons are what clients show next to the connector's name. mcp-handler's
+  // types leave them out, but it passes serverInfo to the SDK unchanged.
+  const serverInfo: Implementation = {
+    name: "rezpointmcp",
+    title: SITE_NAME,
+    version: "0.6.1",
+    websiteUrl: origin,
+    icons: [
+      { src: `${origin}/icon.png`, mimeType: "image/png", sizes: ["512x512"] },
+      { src: `${origin}/mcp-icon.png`, mimeType: "image/png", sizes: ["128x128"] },
+    ],
+  };
   const handler = createMcpHandler((server) => registerAppleTools(server, ctx), {
-    serverInfo: { name: "rezpointmcp", version: "0.6.1" },
+    serverInfo,
     instructions: INSTRUCTIONS,
     // The tool list never changes, so there's nothing to notify about. A
     // subscriptions/listen stream would only be held open until Vercel kills the

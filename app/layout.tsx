@@ -56,6 +56,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           signInUrl="/sign-in"
           afterSignOutUrl="/"
           appearance={{
+            // Our own logo, instead of the one set in the Clerk dashboard.
+            options: { logoImageUrl: "/mcp-icon.png" },
             // Sign-in, sign-up and account screens always use the light theme.
             variables: {
               colorPrimary: "#0099ff",
