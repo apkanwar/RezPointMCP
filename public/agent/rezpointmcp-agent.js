@@ -979,32 +979,40 @@ function upToFirstLine(html) {
   return out;
 }
 
-// A note below its first line, as Markdown that makes the same lines again. The shortcut
-// says how each line is formatted, and the plain text which ones are empty. Text right
-// after a list would join its last item, so that starts another part, to add on its own.
-function markdownParts(text, markdown) {
-  const lines = text.trimEnd().split("\n");
-  const rows = markdown.split("\n").filter((row) => row.trim());
+// A note's lines below the first one, as Markdown, which has the ticks. The shortcut leaves
+// out the title and doesn't say which lines are empty. The plain text does.
+function linesBelow(n, markdown) {
+  const lines = n.plaintext().trimEnd().split("\n");
   lines.splice(0, lines.findIndex(hasText) + 1);
-  rows.shift();
+  const rows = markdown.split("\n").map((row) => row.trimEnd()).filter((row) => row);
+  rows.splice(0, rows.length - lines.filter((line) => line.trim()).length);
+  return lines.map((line) => (line.trim() ? rows.shift() || "" : ""));
+}
+
+// Those lines in as many parts as it takes to add them again as they were: text right
+// after a list would join its last item, unless it's added on its own.
+function inParts(rows) {
   const parts = [[]];
-  let inList = false;
-  for (const line of lines) {
-    const row = line.trim() ? (rows.shift() || "").trimEnd() : "";
-    if (inList && row && !LIST_ROW.test(row) && !HEADING.test(row)) parts.push([]);
+  rows.forEach((row, i) => {
+    const afterList = i > 0 && LIST_ROW.test(rows[i - 1]);
+    if (afterList && row && !LIST_ROW.test(row) && !HEADING.test(row)) parts.push([]);
     parts[parts.length - 1].push(row);
-    inList = LIST_ROW.test(row);
-  }
+  });
   if (parts.length > 8) fail("there are too many lists in it.");
   return parts.map((part) => part.join("\n"));
 }
 
-// All that has to be the same in a note after its first line changed: the rest of its
-// Markdown, which has the ticks, and its HTML. Spaces at the end of a line don't matter.
-function noteRows(html, markdown) {
-  const tidy = withFirstLine(html, "").replace(/&nbsp;/g, " ").replace(/\s+</g, "<").replace(/>\s+/g, ">").replace(/(<div><br><\/div>)+$/i, "");
-  const rows = markdown.split("\n").map((row) => row.trimEnd()).filter((row) => row);
-  return rows.slice(1).concat(tidy.split(/(?=<(?:div|ul|ol|li)\b)/i));
+// A note's HTML, to compare: without the title's text and what Notes writes in more than
+// one way, such as spaces at the end of a line and the name of the system font.
+function htmlRows(html) {
+  return withFirstLine(html, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/<font face="\.[^"]*">|<\/font>/gi, "")
+    .replace(/<br>(?=<\/div>)/gi, "")
+    .replace(/\s+</g, "<")
+    .replace(/>\s+/g, ">")
+    .replace(/(<div><\/div>)+$/i, "")
+    .split(/(?=<(?:div|ul|ol|li)\b)/i);
 }
 
 // Writes a note with a list again, with another first line. That's tried on a copy first,
@@ -1013,16 +1021,16 @@ function noteRows(html, markdown) {
 function rewriteWithList(n, title, html) {
   const modified = n.modificationDate().getTime();
   const markdown = runChecklistShortcut(n, null, 10);
-  const parts = hasChecklist(markdown) ? markdownParts(n.plaintext(), markdown) : [];
+  const lines = linesBelow(n, markdown);
+  const parts = hasChecklist(markdown) ? inParts(lines) : [];
   const top = parts.length ? upToFirstLine(html) : html;
   const write = (note) => {
     note.body = top;
     for (const part of parts) runChecklistShortcut(note, part, 25);
   };
-  const want = noteRows(html, markdown);
+  const want = lines.concat(htmlRows(html));
   const check = (note) => {
-    const rows = runChecklistShortcut(note, null, 10);
-    const got = noteRows(note.body(), rows);
+    const got = linesBelow(note, runChecklistShortcut(note, null, 10)).concat(htmlRows(note.body()));
     const at = want.concat(got).findIndex((_, i) => want[i] !== got[i]);
     if (at >= 0) fail("“" + (want[at] || "").slice(0, 80) + "” would turn into “" + (got[at] || "").slice(0, 80) + "”.");
   };
