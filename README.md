@@ -109,7 +109,11 @@ from public.users u where u.id = a.user_id and lower(u.email) = lower('person@ex
 | Reminders | `reminders_list_lists`, `reminders_list`, `reminders_create`, `reminders_update` (including complete or move; both take `repeat`, which needs a due date and Mac helper 0.3.0+), `reminders_delete` |
 | Notes | `notes_list_folders`, `notes_search`, `notes_get`, `notes_create`, `notes_update` (rename, replace, append or move), `notes_delete`. Lines starting with `- [ ] ` or `- [x] ` become a checklist (see [Checklists in Notes](#checklists-in-notes)) |
 
+Every tool has a `title` and hints. Following Claude's directory rules, anything that changes or deletes an existing item has `destructiveHint: true`; tools that only add something have `false`.
+
 ## Setup (for users)
+
+The public guide is at `/docs` (`app/docs/page.tsx`), which is also the documentation link for Claude's connector directory.
 
 Sign in, then follow the **Setup** tab on the dashboard. In short:
 
@@ -147,7 +151,7 @@ AppleScript can't make checklists, and when it changes a note, the checklists in
 | `/oauth/token` | `authorization_code` and `refresh_token` grants. Refresh tokens rotate on every use |
 | `/oauth/revoke` | RFC 7009 token revocation |
 
-URL-based client IDs (Client ID Metadata Documents) are also supported. Access tokens last 1 hour and refresh tokens 90 days. Users can disconnect apps from the dashboard.
+URL-based client IDs (Client ID Metadata Documents) are also supported. Redirect addresses must match a registered one exactly, except that loopback addresses may use any port (RFC 8252), which Claude Code relies on. Access tokens last 1 hour and refresh tokens 90 days. Users can disconnect apps from the dashboard.
 
 ## Deploying your own
 

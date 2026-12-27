@@ -275,8 +275,13 @@ async function busyEvents(ctx: ToolContext, start: string, end: string, calendar
 }
 
 const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false } as const;
-const write = { readOnlyHint: false, destructiveHint: false, openWorldHint: false } as const;
+/** Only adds something new; nothing that exists is changed. */
+const create = { readOnlyHint: false, destructiveHint: false, openWorldHint: false } as const;
+/** Changes, overwrites or deletes something that exists. Claude's directory requires destructiveHint for these. */
 const destructive = { readOnlyHint: false, destructiveHint: true, openWorldHint: false } as const;
+/** Events can email invitations to guests, so these reach people outside the user's account. */
+const createInviting = { ...create, openWorldHint: true } as const;
+const destructiveInviting = { ...destructive, openWorldHint: true } as const;
 
 export function registerAppleTools(server: McpServer, ctx: ToolContext) {
   const { token } = ctx;
@@ -374,7 +379,7 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
         set: z.record(z.string(), z.unknown()).optional().describe('Fields to change, e.g. {"due": "2026-10-02T07:00:00"}.'),
         remove: z.array(z.string()).optional().describe("Optional fields to remove from the queued change."),
       }),
-      annotations: write,
+      annotations: destructive,
     },
     async ({ queue_id, set, remove }) => {
       const current = (await listQueue(token)).find((c) => c.id === queue_id);
@@ -456,7 +461,7 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
       description:
         "Create an event in Apple Calendar. If no calendar is given, the main calendar is used. Defaults to 1 hour when end is omitted; a date without a time makes an all-day event (end is the inclusive last day). Use repeat for recurring events (daily, weekly on chosen days, monthly, yearly).",
       inputSchema: schemas.calendar.create_event,
-      annotations: write,
+      annotations: createInviting,
     },
     async (args) => calendar(ctx, "create_event", args),
   );
@@ -468,7 +473,7 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
       description:
         "Change fields of an existing event, found by the id returned from list/create. For a recurring event this changes the whole series. repeat changes or (with null) stops the repeat pattern.",
       inputSchema: schemas.calendar.update_event,
-      annotations: write,
+      annotations: destructiveInviting,
     },
     async (args) => calendar(ctx, "update_event", args),
   );
@@ -480,7 +485,7 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
       description:
         "Delete an event from Apple Calendar (for a recurring event, the whole series). Confirm with the user before deleting.",
       inputSchema: schemas.calendar.delete_event,
-      annotations: destructive,
+      annotations: destructiveInviting,
     },
     async (args) => calendar(ctx, "delete_event", args),
   );
@@ -564,7 +569,7 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
         emails: z.array(z.string()).optional(),
         phones: z.array(z.string()).optional(),
       }),
-      annotations: write,
+      annotations: create,
     },
     async (args) => {
       if (!ctx.icloud) return needContacts();
@@ -598,7 +603,7 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
         add_emails: z.array(z.string()).optional(),
         add_phones: z.array(z.string()).optional(),
       }),
-      annotations: write,
+      annotations: destructive,
     },
     async (args) => {
       if (!ctx.icloud) return needContacts();
@@ -652,7 +657,7 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
         id: z.string().uuid().optional(),
         last: z.boolean().optional().describe("Undo the most recent undoable change."),
       }),
-      annotations: write,
+      annotations: destructiveInviting,
     },
     async ({ id, last }) => {
       if (!id && !last) return text("Pass the id of a change from activity_recent, or last=true.", true);
@@ -708,7 +713,7 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
       description:
         "Create a reminder in Apple Reminders (default list if none is given). Use repeat with a due date for recurring reminders (e.g. every Sunday, the 1st of each month). If the Mac is offline this is queued; check queue_list first and edit a queued reminder instead of adding a near-duplicate.",
       inputSchema: schemas.reminders.create_reminder,
-      annotations: write,
+      annotations: create,
     },
     async (args) => {
       if (args.repeat && !args.due) return text("A repeating reminder needs a due date (when the first one is due).", true);
@@ -723,7 +728,7 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
       description:
         "Update an existing reminder: rename, change notes/due date/priority, change or stop how it repeats, mark complete or incomplete, or move to another list. To change a reminder that is still queued, use queue_update instead.",
       inputSchema: schemas.reminders.update_reminder,
-      annotations: write,
+      annotations: destructive,
     },
     async (args) => onMac(ctx, "reminders", "update_reminder", args),
   );
@@ -781,7 +786,7 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
       description:
         "Create a note in Apple Notes. The body is plain text; lines starting with '- ' become bullet points, '- [ ] ' checklist items the user can tick off ('- [x] ' for ticked) and '# ' headings. Use a checklist when the user wants one; if they just ask for a list, use bullets and offer to make it a checklist. If the Mac is offline this is queued; edit a queued note with queue_update rather than creating another.",
       inputSchema: schemas.notes.create_note,
-      annotations: write,
+      annotations: create,
     },
     async (args) => onMac(ctx, "notes", "create_note", args),
   );
@@ -793,7 +798,7 @@ export function registerAppleTools(server: McpServer, ctx: ToolContext) {
       description:
         "Update an existing note. Use append to add text to the end (safest); body replaces the entire content. title renames the note: a note's title is its first line, so that line is replaced and the rest stays. append and body take the same formatting as notes_create: append '- [ ] ' lines to add to a checklist at the end of a note, which keeps its ticks. To change a note that is still queued, use queue_update instead.",
       inputSchema: schemas.notes.update_note,
-      annotations: write,
+      annotations: destructive,
     },
     async (args) => onMac(ctx, "notes", "update_note", args),
   );

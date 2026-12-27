@@ -66,8 +66,8 @@ export async function handleMcp(req: Request, token: string | undefined) {
     version: "0.6.1",
     websiteUrl: origin,
     icons: [
-      { src: `${origin}/icon.png`, mimeType: "image/png", sizes: ["512x512"] },
       { src: `${origin}/mcp-icon.png`, mimeType: "image/png", sizes: ["128x128"] },
+      { src: `${origin}/icon.png`, mimeType: "image/png", sizes: ["512x512"] },
     ],
   };
   const handler = createMcpHandler((server) => registerAppleTools(server, ctx), {

@@ -1,7 +1,7 @@
 import { appError, srpc } from "@/lib/db";
 import { clientCredentials, readParams } from "@/lib/client-auth";
 import { json, preflight } from "@/lib/http";
-import { resolveClient } from "@/lib/oauth";
+import { matchRedirect, resolveClient } from "@/lib/oauth";
 
 type Tokens = { access_token: string; refresh_token: string; expires_in: number; scope: string };
 
@@ -19,12 +19,13 @@ export async function POST(req: Request) {
     switch (params.get("grant_type")) {
       case "authorization_code": {
         // Make sure URL-based (CIMD) clients are known before the code lookup.
-        await resolveClient(clientId).catch(() => null);
+        const client = await resolveClient(clientId).catch(() => null);
+        const redirectUri = params.get("redirect_uri") ?? "";
         rows = await srpc<Tokens[]>("oauth_exchange_code", {
           p_code: params.get("code") ?? "",
           p_client_id: clientId,
           p_client_secret: clientSecret,
-          p_redirect_uri: params.get("redirect_uri") ?? "",
+          p_redirect_uri: (client && matchRedirect(client.redirect_uris, redirectUri)) ?? redirectUri,
           p_code_verifier: params.get("code_verifier"),
         });
         break;

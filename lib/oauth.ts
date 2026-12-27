@@ -19,7 +19,7 @@ export function authServerMetadata(origin: string) {
     scopes_supported: [SCOPE],
     client_id_metadata_document_supported: true,
     authorization_response_iss_parameter_supported: true,
-    service_documentation: `${origin}/dashboard?tab=faq`,
+    service_documentation: `${origin}/docs`,
   };
 }
 
@@ -30,7 +30,7 @@ export function protectedResourceMetadata(origin: string) {
     scopes_supported: [SCOPE],
     bearer_methods_supported: ["header"],
     resource_name: "RezPointMCP (Apple Calendar, Reminders & Notes)",
-    resource_documentation: `${origin}/dashboard?tab=faq`,
+    resource_documentation: `${origin}/docs`,
   };
 }
 
@@ -58,9 +58,28 @@ export function isAllowedRedirectUri(value: unknown): value is string {
   return !BLOCKED_SCHEMES.has(u.protocol);
 }
 
-/** Redirect URIs must match a registered one exactly. */
-export function redirectMatches(registered: string[], requested: string) {
-  return registered.includes(requested);
+/** A loopback redirect URI without its port, or null for any other address. */
+function withoutLoopbackPort(value: string) {
+  try {
+    const u = new URL(value);
+    if (u.protocol !== "http:" || !LOOPBACK.has(u.hostname)) return null;
+    u.port = "";
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The registered redirect URI that `requested` matches, or null. Matches are
+ * exact, except that loopback addresses may use any port (RFC 8252, 7.3):
+ * desktop apps such as Claude Code pick a free port for each sign-in.
+ */
+export function matchRedirect(registered: string[], requested: string): string | null {
+  if (registered.includes(requested)) return requested;
+  const wanted = withoutLoopbackPort(requested);
+  if (!wanted || !isAllowedRedirectUri(requested)) return null;
+  return registered.find((r) => withoutLoopbackPort(r) === wanted) ?? null;
 }
 
 // ------------------------------------------------------------------ clients
@@ -124,6 +143,8 @@ export async function resolveClient(clientId: string): Promise<Client | null> {
 export type AuthorizeRequest = {
   client: Client;
   redirect_uri: string;
+  /** The registered address redirect_uri matched; differs only in a loopback port. */
+  registered_redirect_uri: string;
   state: string | null;
   code_challenge: string;
   scope: string;
@@ -151,7 +172,8 @@ export async function validateAuthorize(params: URLSearchParams): Promise<Author
 
   let redirectUri = params.get("redirect_uri");
   if (!redirectUri && client.redirect_uris.length === 1) redirectUri = client.redirect_uris[0];
-  if (!redirectUri || !redirectMatches(client.redirect_uris, redirectUri)) {
+  const registeredUri = redirectUri ? matchRedirect(client.redirect_uris, redirectUri) : null;
+  if (!redirectUri || !registeredUri) {
     return { ok: false, kind: "page", message: "The app's redirect address isn't registered, so we stopped here for your safety." };
   }
 
@@ -179,6 +201,7 @@ export async function validateAuthorize(params: URLSearchParams): Promise<Author
     request: {
       client,
       redirect_uri: redirectUri,
+      registered_redirect_uri: registeredUri,
       state,
       code_challenge: challenge,
       scope: SCOPE,

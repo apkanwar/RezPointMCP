@@ -86,7 +86,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <p>
             © {new Date().getFullYear()} {OPERATOR}
           </p>
-          <nav className="footer-links" aria-label="Legal">
+          <nav className="footer-links" aria-label="Help and legal">
+            <Link href="/docs">Help</Link>
             <Link href="/privacy">Privacy Policy</Link>
             <Link href="/terms">Terms of Service</Link>
           </nav>
