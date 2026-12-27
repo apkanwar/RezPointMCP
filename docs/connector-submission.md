@@ -20,7 +20,7 @@ Answers to paste into the form at https://claude.ai/directory/manage (**Submit n
 - **Documentation:** https://mcp.rezpoint.xyz/docs
 - **Privacy policy:** https://mcp.rezpoint.xyz/privacy
 - **Support contact:** the address in `lib/legal.ts`
-- **Icon:** `app/icon.png` (512 × 512)
+- **Icon:** the robot. Use `app/icon.png` (512 × 512), the larger version of `/mcp-icon.png`. Check the preview: if the form fills in the RezPoint logo from rezpoint.xyz, replace it.
 - **URL slug:** `rezpoint-mcp`. It can't be changed after publishing.
 
 **Description:**
