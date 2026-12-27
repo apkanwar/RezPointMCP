@@ -37,7 +37,8 @@ export async function POST(req: Request) {
     code = await srpc<string>("oauth_create_code", {
       p_session: session,
       p_client_id: r.client.client_id,
-      p_redirect_uri: r.redirect_uri,
+      // The code is stored under the registered address; the token route maps to it the same way.
+      p_redirect_uri: r.registered_redirect_uri,
       p_code_challenge: r.code_challenge,
       p_scope: r.scope,
       p_resource: r.resource,
