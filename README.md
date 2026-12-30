@@ -119,7 +119,7 @@ Sign in, then follow the **Setup** tab on the dashboard. In short:
 
 1. **Sign in** at `/sign-in`. One page handles both new and returning people (Clerk's combined sign-in-or-up flow, including Google and Apple), and the email must be verified before Claude can connect.
 2. **Connect your Apple account** on the dashboard:
-   - **iCloud Calendar (no Mac):** create an app-specific password at account.apple.com (*Sign-In and Security → App-Specific Passwords*), then enter it with your Apple ID. It's checked against iCloud and stored encrypted.
+   - **iCloud Calendar (no Mac):** create an app-specific password at account.apple.com (*Sign-In and Security → App-Specific Passwords*), then enter it with your Apple ID. RezPoint receives this key; the form refuses anything that isn't in Apple's app-specific format, so a main Apple Account password isn't sent. It's checked against iCloud and stored encrypted.
    - **Mac helper (optional, adds Reminders and Notes):** click **Get install command**, paste it into Terminal, and click **OK** when macOS asks whether *osascript* may control Calendar, Reminders and Notes.
 3. **Add the connector in Claude:** *Settings → Connectors → Add custom connector*, name it **RezPointMCP**, URL `https://mcp.rezpoint.xyz/api/mcp`. Claude opens a sign-in window. Sign in and click **Allow**.
 4. **Add checklists to Notes (optional, needs the Mac helper):** download the shortcut, click **Add Shortcut**, then **Always Allow** on both questions. See [Checklists in Notes](#checklists-in-notes).
