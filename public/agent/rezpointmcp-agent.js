@@ -7,7 +7,7 @@
 
 ObjC.import("Foundation");
 
-const AGENT_VERSION = "0.6.1";
+const AGENT_VERSION = "0.6.2";
 const sys = Application.currentApplication();
 sys.includeStandardAdditions = true;
 
@@ -1252,6 +1252,47 @@ function dispatch(cmd) {
   return fn(cmd.params || {});
 }
 
+// Closing apps ----------------------------------------------------------------
+// Scripting an app opens it, even just to read from it. Apps the helper opened are
+// closed again once they've been idle for a while. Apps that were already open, or
+// that the user has switched to since, are left alone.
+
+const CLOSE_AFTER_MS = 60e3;
+const scriptedApps = {
+  calendar: { name: "Calendar", app: Calendar },
+  reminders: { name: "Reminders", app: Reminders },
+  notes: { name: "Notes", app: Notes },
+};
+
+// running() doesn't open the app. If it can't tell, assume the user has it open.
+function beforeUse(key) {
+  const a = scriptedApps[key];
+  if (a && !safe(() => a.app.running(), true)) a.opened = true;
+}
+
+function afterUse(key) {
+  const a = scriptedApps[key];
+  if (a) a.usedAt = Date.now();
+}
+
+function closeIdleApps() {
+  for (const a of Object.values(scriptedApps)) {
+    if (!a.opened) continue;
+    if (!safe(() => a.app.running(), false) || safe(() => a.app.frontmost(), true)) {
+      a.opened = false; // already closed, or the user is in it now
+      continue;
+    }
+    if (Date.now() - a.usedAt < CLOSE_AFTER_MS) continue;
+    a.opened = false;
+    try {
+      a.app.quit();
+      log("closed", a.name, "(idle)");
+    } catch (e) {
+      log("closing", a.name, "failed:", e.message);
+    }
+  }
+}
+
 // Touch each app once so macOS asks for Automation permission right after install.
 function warmUp() {
   for (const [name, f] of [
@@ -1259,12 +1300,14 @@ function warmUp() {
     ["Reminders", () => Reminders.lists.name()],
     ["Notes", () => Notes.folders.name()],
   ]) {
+    beforeUse(name.toLowerCase());
     try {
       f();
       log("access ok:", name);
     } catch (e) {
       log("access to", name, "failed:", e.message, "- allow it in System Settings > Privacy & Security > Automation");
     }
+    afterUse(name.toLowerCase());
   }
   // Repeating reminders go through EventKit, which has its own permission.
   try {
@@ -1324,12 +1367,14 @@ function main() {
       let ok = true;
       let result = null;
       let error = null;
+      beforeUse(cmd.app);
       try {
         result = dispatch(cmd);
       } catch (e) {
         ok = false;
         error = e && e.message ? e.message : String(e);
       }
+      afterUse(cmd.app);
       log(cmd.app + "." + cmd.action, ok ? "ok" : "failed: " + error, "(" + (Date.now() - started) + "ms)");
       try {
         api(cfg, "complete", { command_id: cmd.id, ok: ok, result: result, error: error });
@@ -1338,7 +1383,12 @@ function main() {
       }
     }
 
-    if (checklists.state === "asking") setUpChecklists(); // the claim above told the site
-    else if (!commands.length) delay(backoff);
+    closeIdleApps();
+
+    if (checklists.state === "asking") {
+      beforeUse("notes");
+      setUpChecklists(); // the claim above told the site
+      afterUse("notes");
+    } else if (!commands.length) delay(backoff);
   }
 }
