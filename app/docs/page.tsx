@@ -45,7 +45,9 @@ const sections: PolicySection[] = [
         </li>
         <li>
           <strong>Connect iCloud:</strong> create an app-specific password at account.apple.com (Sign-In and Security →
-          App-Specific Passwords), then enter it with your Apple ID email.
+          App-Specific Passwords), then enter it on the dashboard with your Apple ID email. RezPoint receives this key and
+          stores it encrypted, and you can revoke it at account.apple.com anytime. Never enter your Apple Account password;
+          the form doesn&rsquo;t accept it.
         </li>
         <li>
           <strong>Install the Mac helper (optional):</strong> click <strong>Get install command</strong>, run it in

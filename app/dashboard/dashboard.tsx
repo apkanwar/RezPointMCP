@@ -1,5 +1,6 @@
 "use client";
 
+import { NOT_APP_PASSWORD, normalizeAppPassword } from "@/lib/app-password";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import CopyField from "@/components/copy-field";
@@ -575,6 +576,13 @@ function ICloudForm({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    // Checked here first so a main Apple Account password never leaves the browser.
+    const appPassword = normalizeAppPassword(password);
+    if (!appPassword) {
+      setPassword("");
+      setError(NOT_APP_PASSWORD);
+      return;
+    }
     setBusy(true);
     setError(null);
     const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -582,7 +590,7 @@ function ICloudForm({
       const res = await apiFetch("/api/account/icloud", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ apple_id: appleId, password, time_zone: browserZone }),
+        body: JSON.stringify({ apple_id: appleId, password: appPassword, time_zone: browserZone }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error ?? "Something went wrong");
@@ -605,7 +613,10 @@ function ICloudForm({
           {hint.email ? "Your Apple ID is filled in. Just add an app-specific password." : "Just add your Apple ID and an app-specific password."}
         </p>
       )}
-      <p>Create an <strong>app-specific password</strong>:</p>
+      <p>
+        Create an <strong>app-specific password</strong>. It&rsquo;s a separate key that Apple makes for one app, and you
+        can revoke it anytime. <strong>Never enter your Apple Account password here.</strong>
+      </p>
       <ol className="substeps">
         <li>
           Go to{" "}
@@ -618,7 +629,7 @@ function ICloudForm({
           Open <strong>Sign-In and Security → App-Specific Passwords</strong>.
         </li>
         <li>
-          Click <strong>+</strong>, name it <em>Claude</em>, and copy the password it shows (like{" "}
+          Click <strong>+</strong>, name it <em>RezPoint</em>, and copy the password it shows (like{" "}
           <code>abcd-efgh-ijkl-mnop</code>).
         </li>
       </ol>
@@ -644,10 +655,15 @@ function ICloudForm({
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="abcd-efgh-ijkl-mnop"
+            aria-describedby="asp-note"
             required
           />
         </div>
       </div>
+      <p id="asp-note" className="hint">
+        RezPoint receives this key and stores it encrypted. We use it only for your iCloud Calendar and Contacts. See the{" "}
+        <a href="/privacy">privacy policy</a>.
+      </p>
       {error && (
         <p className="error" role="alert">
           {error}

@@ -1,3 +1,4 @@
+import { NOT_APP_PASSWORD, normalizeAppPassword } from "@/lib/app-password";
 import { encrypt } from "@/lib/crypto";
 import { appError, srpc } from "@/lib/db";
 import { ICloudAuthError, verifyICloud } from "@/lib/icloud";
@@ -14,9 +15,11 @@ export function POST(req: Request) {
   return withSession(req, async (session) => {
     const body = (await req.json().catch(() => ({}))) as { apple_id?: unknown; password?: unknown; time_zone?: unknown };
     const appleId = typeof body.apple_id === "string" ? body.apple_id.trim() : "";
-    // App-specific passwords are shown as xxxx-xxxx-xxxx-xxxx; tolerate spaces.
-    const password = typeof body.password === "string" ? body.password.trim().replace(/\s+/g, "") : "";
-    if (!appleId || !password) return json({ error: "Enter your Apple ID and an app-specific password." }, { status: 400 });
+    const entered = typeof body.password === "string" ? body.password.trim() : "";
+    if (!appleId || !entered) return json({ error: "Enter your Apple ID and an app-specific password." }, { status: 400 });
+    // Never try, store or log anything that could be someone's main Apple Account password.
+    const password = normalizeAppPassword(entered);
+    if (!password) return json({ error: NOT_APP_PASSWORD }, { status: 400 });
 
     try {
       // Don't let this endpoint be used to guess Apple ID passwords.
