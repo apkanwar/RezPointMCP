@@ -29,7 +29,7 @@ export function protectedResourceMetadata(origin: string) {
     authorization_servers: [origin],
     scopes_supported: [SCOPE],
     bearer_methods_supported: ["header"],
-    resource_name: "RezPointMCP (Apple Calendar, Reminders & Notes)",
+    resource_name: "RezPointMCP for Apple",
     resource_documentation: `${origin}/docs`,
   };
 }
